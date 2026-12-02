@@ -1,0 +1,712 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>CBT TKA Multi-Sekolah — Sistem Ujian Terpusat</title>
+<script src="https://cdn.tailwindcss.com"></script>
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
+<script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/sweetalert2@11"></script>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/dist/umd/supabase.min.js"></script>
+<style>
+::-webkit-scrollbar { width: 8px; }
+::-webkit-scrollbar-track { background: #f1f1f1; }
+::-webkit-scrollbar-thumb { background: #888; border-radius: 4px; }
+::-webkit-scrollbar-thumb:hover { background: #555; }
+.sidebar-transition { transition: all 0.3s ease-in-out; }
+.fade-in { animation: fadeIn 0.5s; }
+@keyframes fadeIn { from { opacity: 0; } to { opacity: 1; } }
+.loader { border: 4px solid #f3f3f3; border-top: 4px solid #3b82f6; border-radius: 50%; width: 30px; height: 30px; animation: spin 1s linear infinite; }
+@keyframes spin { 0% { transform: rotate(0deg); } 100% { transform: rotate(360deg); } }
+</style>
+</head>
+<body class="bg-gray-100 font-sans text-gray-800 h-screen overflow-hidden">
+<div id="app" class="h-full flex flex-col">
+<div id="loading-screen" class="fixed inset-0 bg-white z-50 flex flex-col items-center justify-center">
+<div class="loader mb-4"></div>
+<p class="text-gray-500 font-medium">Memuat Sistem CBT TKA...</p>
+</div>
+<div id="login-view" class="hidden flex-1 flex items-center justify-center bg-gradient-to-br from-blue-900 to-blue-700 p-4">
+<div class="bg-white rounded-2xl shadow-2xl w-full max-w-md overflow-hidden fade-in">
+<div class="bg-blue-800 p-6 text-center">
+<img id="login-logo" src="https://cdn-icons-png.flaticon.com/512/3135/3135755.png" alt="Logo" class="w-20 h-20 mx-auto mb-3 object-contain bg-white rounded-full p-1">
+<h1 id="login-school-name" class="text-xl font-bold text-white">CBT TKA TERPUSAT</h1>
+<p id="login-subtitle" class="text-blue-200 text-sm mt-1">Silakan masuk untuk melanjutkan</p>
+</div>
+<form id="login-form" class="p-8 space-y-5">
+<div id="school-code-group" class="hidden">
+<label class="block text-sm font-medium text-gray-700 mb-1">Kode Sekolah <span class="text-gray-400 font-normal">(kosongkan untuk Admin Pusat)</span></label>
+<div class="relative">
+<span class="absolute inset-y-0 left-0 pl-3 flex items-center text-gray-400"><i class="fas fa-school"></i></span>
+<input type="text" id="input-school-code" class="w-full pl-10 pr-3 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-blue-500 outline-none transition" placeholder="Contoh: SD001">
+</div>
+</div>
+<div>
+<label class="block text-sm font-medium text-gray-700 mb-1">Username / NIS</label>
+<div class="relative">
+<span class="absolute inset-y-0 left-0 pl-3 flex items-center text-gray-400"><i class="fas fa-user"></i></span>
+<input type="text" id="input-username" class="w-full pl-10 pr-3 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-blue-500 outline-none transition" required>
+</div>
+</div>
+<div>
+<label class="block text-sm font-medium text-gray-700 mb-1">Password</label>
+<div class="relative">
+<span class="absolute inset-y-0 left-0 pl-3 flex items-center text-gray-400"><i class="fas fa-lock"></i></span>
+<input type="password" id="input-password" class="w-full pl-10 pr-3 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-blue-500 outline-none transition" required>
+</div>
+</div>
+<button type="submit" class="w-full bg-blue-600 hover:bg-blue-700 text-white font-bold py-2.5 rounded-lg shadow-md transition transform hover:scale-[1.02] flex items-center justify-center gap-2">
+<i class="fas fa-sign-in-alt"></i> Masuk Aplikasi
+</button>
+<div class="text-center text-xs text-gray-500 mt-4">
+&copy; 2026 CBT TKA Multi-School System. Secure & Verified.
+</div>
+</form>
+</div>
+</div>
+<div id="dashboard-view" class="hidden flex-1 flex overflow-hidden">
+<aside id="sidebar" class="w-64 bg-slate-900 text-white flex flex-col sidebar-transition hidden md:flex">
+<div class="p-5 border-b border-slate-700 flex items-center gap-3">
+<img id="sidebar-logo" src="" class="w-10 h-10 rounded bg-white p-1 object-contain">
+<div>
+<h2 id="sidebar-title" class="font-bold text-sm leading-tight">CBT SYSTEM</h2>
+<p id="sidebar-role-badge" class="text-xs text-blue-400 font-mono mt-0.5">ROLE</p>
+</div>
+</div>
+<nav id="sidebar-menu" class="flex-1 overflow-y-auto py-4 space-y-1 px-3"></nav>
+<div class="p-4 border-t border-slate-700">
+<button onclick="logout()" class="w-full flex items-center gap-3 px-4 py-2 text-sm text-red-300 hover:bg-slate-800 rounded-lg transition">
+<i class="fas fa-sign-out-alt"></i> Keluar Sesi
+</button>
+</div>
+</aside>
+<main class="flex-1 flex flex-col bg-gray-50 overflow-hidden relative">
+<header class="bg-white shadow-sm h-16 flex items-center justify-between px-6 z-10">
+<div class="flex items-center gap-4">
+<button onclick="toggleSidebar()" class="md:hidden text-gray-600 hover:text-blue-600">
+<i class="fas fa-bars text-xl"></i>
+</button>
+<h2 id="page-title" class="text-xl font-bold text-gray-800">Dashboard</h2>
+</div>
+<div class="flex items-center gap-4">
+<div class="text-right hidden sm:block">
+<p id="user-name" class="text-sm font-bold text-gray-800">User Name</p>
+<p id="user-meta" class="text-xs text-gray-500">ID: ...</p>
+</div>
+<div class="w-10 h-10 rounded-full bg-blue-100 flex items-center justify-center text-blue-600 font-bold border border-blue-200">
+<i class="fas fa-user"></i>
+</div>
+</div>
+</header>
+<div id="content-area" class="flex-1 overflow-y-auto p-6"></div>
+</main>
+</div>
+<div id="exam-interface" class="hidden fixed inset-0 bg-gray-100 z-50 flex flex-col">
+<div class="bg-white shadow-md h-16 flex items-center justify-between px-6 border-b border-gray-200">
+<div class="flex items-center gap-3">
+<img id="exam-school-logo" src="" class="h-10 w-10 object-contain">
+<div>
+<h3 class="font-bold text-gray-800 text-sm md:text-base" id="exam-title-display">UJIAN BERLANGSUNG</h3>
+<p class="text-xs text-gray-500" id="exam-student-info">Siswa - Kelas</p>
+</div>
+</div>
+<div class="flex items-center gap-4">
+<div class="bg-red-50 text-red-600 px-4 py-1.5 rounded-lg border border-red-100 font-mono font-bold text-lg flex items-center gap-2">
+<i class="fas fa-clock"></i> <span id="exam-timer">00:00:00</span>
+</div>
+<button onclick="submitExamConfirm()" class="bg-green-600 hover:bg-green-700 text-white px-4 py-2 rounded-lg text-sm font-bold shadow transition">
+Selesai & Kumpulkan
+</button>
+</div>
+</div>
+<div class="flex-1 flex overflow-hidden">
+<div class="flex-1 p-6 overflow-y-auto bg-gray-50">
+<div class="max-w-4xl mx-auto bg-white rounded-xl shadow-sm p-8 min-h-[500px]">
+<div class="flex justify-between items-start mb-6 border-b pb-4">
+<span class="bg-blue-100 text-blue-800 text-xs font-bold px-3 py-1 rounded-full">SOAL NO. <span id="q-number">1</span></span>
+<span class="text-gray-500 text-sm italic" id="q-type">Pilihan Ganda</span>
+</div>
+<div id="q-content" class="text-lg text-gray-800 mb-8 leading-relaxed"></div>
+<div id="q-options" class="space-y-3"></div>
+<div class="mt-8 flex justify-between">
+<button onclick="prevQuestion()" class="px-6 py-2 border border-gray-300 rounded-lg text-gray-600 hover:bg-gray-50 disabled:opacity-50">
+<i class="fas fa-arrow-left mr-2"></i> Sebelumnya
+</button>
+<button onclick="nextQuestion()" class="px-6 py-2 bg-blue-600 text-white rounded-lg hover:bg-blue-700 shadow-md">
+Selanjutnya <i class="fas fa-arrow-right ml-2"></i>
+</button>
+</div>
+</div>
+</div>
+<div class="w-72 bg-white border-l border-gray-200 p-4 overflow-y-auto hidden lg:block">
+<h4 class="font-bold text-gray-700 mb-4 text-sm uppercase tracking-wide">Navigasi Soal</h4>
+<div id="question-palette" class="grid grid-cols-5 gap-2"></div>
+<div class="mt-6 text-xs text-gray-500 space-y-2">
+<div class="flex items-center gap-2"><span class="w-3 h-3 bg-green-500 rounded-sm"></span> Sudah Dijawab</div>
+<div class="flex items-center gap-2"><span class="w-3 h-3 bg-yellow-400 rounded-sm"></span> Ragu-ragu</div>
+<div class="flex items-center gap-2"><span class="w-3 h-3 bg-gray-200 rounded-sm"></span> Belum Dijawab</div>
+</div>
+</div>
+</div>
+</div>
+</div>
+<script>
+// DIPERBAIKI: Kredensial Supabase - GANTI DENGAN KREDENSIAL ANDA
+const SUPABASE_URL = 'https://infmjylcdkjxtebdvkwf.supabase.co';
+const SUPABASE_KEY = 'sb_publishable_Nv41E4194hg_4LOX6iWjUg_j08ug57X';
+
+let supabaseClient = null;
+let currentUser = null;
+let currentSession = null;
+let appSettings = {};
+
+const STORAGE_KEY = 'cbt_tka_session';
+
+const state = {
+  activeTab: 'dashboard',
+  examData: null,
+  currentQuestionIndex: 0,
+  answers: {},
+  timerInterval: null
+};
+
+document.addEventListener('DOMContentLoaded', async () => {
+  try {
+    // Inisialisasi Supabase dengan error handling
+    if (typeof supabase !== 'undefined') {
+      try {
+        supabaseClient = supabase.createClient(SUPABASE_URL, SUPABASE_KEY);
+        console.log("Supabase client initialized");
+      } catch (err) {
+        console.warn("Supabase initialization failed:", err);
+        supabaseClient = null;
+      }
+    } else {
+      console.warn("Supabase library not loaded. Using mock mode.");
+    }
+
+    // Cek session tersimpan & validasi
+    const saved = localStorage.getItem(STORAGE_KEY);
+    if (saved && supabaseClient) {
+      try {
+        const { session, settings } = JSON.parse(saved);
+        if (session?.token) {
+          const { data, error } = await supabaseClient.rpc('cbt_api', {
+            p_action: 'validateSession',
+            p_args: [session.token]
+          });
+          if (!error && data && data.success) {
+            currentSession = data.session;
+            currentUser = data.session;
+            appSettings = data.settings || settings || {}; window.__routed = true;
+            routeToDashboard();
+            return;
+          } else {
+            localStorage.removeItem(STORAGE_KEY);
+          }
+        }
+      } catch(e) {
+        console.error('Session validation error:', e);
+        localStorage.removeItem(STORAGE_KEY);
+      }
+    }
+
+    handleRouting();
+    await loadPublicSettings();
+  } catch (error) {
+    console.error("Init Error:", error);
+    // Jangan tampilkan error yang blocking, lanjutkan ke login
+  } finally {
+    // DIPERBAIKI KRITIS: Loading screen SELALU di-hide
+    document.getElementById('loading-screen').classList.add('hidden');
+    if (!window.__routed)
+    document.getElementById('login-view').classList.remove('hidden');
+  }
+});
+
+function routeToDashboard() {
+  hideAllViews();
+  const role = currentSession.Role;
+  const schoolCode = currentSession.school_code || currentSession.SchoolCode || '';
+  
+  if (role === 'ADMIN_PUSAT') {
+    window.location.hash = '#admin-center';
+    renderAdminPusat();
+  } else if (role === 'ADMIN_SEKOLAH') {
+    window.location.hash = `#school/${schoolCode}/admin`;
+    renderAdminSekolah();
+  } else if (role === 'SISWA') {
+    window.location.hash = `#school/${schoolCode}/student`;
+    renderSiswa();
+  }
+}
+
+function handleRouting() {
+  const hash = window.location.hash;
+  if (hash.includes('#admin-center')) {
+    showLogin('PUSAT');
+  } else if (hash.includes('#school/')) {
+    const parts = hash.split('/');
+    if (parts.length >= 3) {
+      const schoolCode = parts[2];
+      const roleType = parts[3] || 'student';
+      showLogin('SEKOLAH', schoolCode, roleType);
+    } else {
+      showLogin('UMUM');
+    }
+  } else {
+    showLogin('UMUM');
+  }
+}
+
+async function showLogin(type, schoolCode = '', defaultRole = '') {
+  hideAllViews();
+  document.getElementById('login-view').classList.remove('hidden');
+  const schoolGroup = document.getElementById('school-code-group');
+  const inputSchool = document.getElementById('input-school-code');
+  
+  if (type === 'SEKOLAH' || type === 'UMUM') {
+    schoolGroup.classList.remove('hidden');
+    inputSchool.value = schoolCode;
+    if(schoolCode) inputSchool.disabled = true;
+  } else {
+    schoolGroup.classList.add('hidden');
+  }
+
+  if (schoolCode) {
+    document.getElementById('login-school-name').innerText = `Portal Sekolah ${schoolCode}`;
+  } else {
+    document.getElementById('login-school-name').innerText = "CBT TKA TERPUSAT";
+  }
+}
+
+document.getElementById('login-form').addEventListener('submit', async (e) => {
+  e.preventDefault();
+  const username = document.getElementById('input-username').value.trim();
+  const password = document.getElementById('input-password').value.trim();
+  const schoolCode = document.getElementById('input-school-code').value.trim();
+
+  if (!username || !password) {
+    Swal.fire("Peringatan", "Username dan Password wajib diisi.", "warning");
+    return;
+  }
+
+  if (!supabaseClient) {
+    Swal.fire("Error", "Sistem belum terhubung ke database. Periksa koneksi internet.", "error");
+    return;
+  }
+
+  const btn = e.target.querySelector('button');
+  const originalText = btn.innerHTML;
+  btn.innerHTML = '<i class="fas fa-spinner fa-spin"></i> Memproses...';
+  btn.disabled = true;
+
+  try {
+    const args = {
+      username: username,
+      password: password,
+      school_code: schoolCode || null
+    };
+
+    const { data, error } = await supabaseClient.rpc('cbt_api', {
+      p_action: 'loginUser',
+      p_args: [args]
+    });
+
+    if (error) throw error;
+
+    let res;
+    if (typeof data === 'string') {
+      res = JSON.parse(data);
+    } else {
+      res = data;
+    }
+
+    if (res.success) {
+      currentSession = res.session;
+      currentUser = res.session;
+      appSettings = res.settings || {};
+
+      localStorage.setItem(STORAGE_KEY, JSON.stringify({
+        session: res.session,
+        settings: appSettings
+      }));
+
+      routeToDashboard();
+
+      Swal.fire({
+        icon: 'success',
+        title: 'Login Berhasil',
+        text: `Selamat datang, ${res.session.FullName}`,
+        timer: 1500,
+        showConfirmButton: false
+      });
+    } else {
+      Swal.fire("Login Gagal", res.message || "Periksa kembali username/password.", "error");
+    }
+  } catch (err) {
+    console.error(err);
+    Swal.fire("Error Sistem", err.message || "Terjadi kesalahan saat login.", "error");
+  } finally {
+    btn.innerHTML = originalText;
+    btn.disabled = false;
+  }
+});
+
+function hideAllViews() {
+  document.getElementById('login-view').classList.add('hidden');
+  document.getElementById('dashboard-view').classList.add('hidden');
+  document.getElementById('exam-interface').classList.add('hidden');
+}
+
+function setupDashboardLayout(title, roleBadge) {
+  hideAllViews();
+  document.getElementById('dashboard-view').classList.remove('hidden');
+  document.getElementById('page-title').innerText = title;
+  document.getElementById('sidebar-role-badge').innerText = roleBadge;
+  document.getElementById('user-name').innerText = currentUser.FullName;
+  document.getElementById('user-meta').innerText = currentUser.Username;
+  document.getElementById('sidebar-logo').src = appSettings.SCHOOL_LOGO || 'https://cdn-icons-png.flaticon.com/512/3135/3135755.png';
+  document.getElementById('sidebar-title').innerText = appSettings.SCHOOL_NAME || 'CBT SYSTEM';
+}
+
+function renderAdminPusat() {
+  setupDashboardLayout("Dashboard Admin Pusat", "ADMIN PUSAT");
+  const menu = [
+    { id: 'dashboard', icon: 'fa-home', label: 'Dashboard Utama' },
+    { id: 'schools', icon: 'fa-school', label: 'Manajemen Sekolah' },
+    { id: 'admins', icon: 'fa-user-shield', label: 'Admin Sekolah' },
+    { id: 'teachers', icon: 'fa-chalkboard-teacher', label: 'Data Guru' },
+    { id: 'subjects', icon: 'fa-book', label: 'Mata Pelajaran' },
+    { id: 'banks', icon: 'fa-database', label: 'Bank Soal Pusat' },
+    { id: 'exams', icon: 'fa-calendar-check', label: 'Jadwal TKA' },
+    { id: 'monitoring', icon: 'fa-eye', label: 'Monitoring Ujian' },
+    { id: 'results', icon: 'fa-chart-bar', label: 'Laporan Hasil' },
+    { id: 'analysis', icon: 'fa-microscope', label: 'Analisis Butir Soal' },
+    { id: 'settings', icon: 'fa-cogs', label: 'Pengaturan Sistem' }
+  ];
+  renderSidebar(menu);
+  renderContent('dashboard-admin-pusat');
+}
+
+function renderAdminSekolah() {
+  setupDashboardLayout(`Dashboard ${appSettings.SCHOOL_NAME}`, "ADMIN SEKOLAH");
+  const menu = [
+    { id: 'dashboard-sekolah', icon: 'fa-home', label: 'Dashboard Sekolah' },
+    { id: 'identity', icon: 'fa-id-card', label: 'Identitas Sekolah' },
+    { id: 'students', icon: 'fa-users', label: 'Data Siswa' },
+    { id: 'cards', icon: 'fa-print', label: 'Cetak Kartu Peserta' },
+    { id: 'attendance', icon: 'fa-list-alt', label: 'Daftar Hadir' },
+    { id: 'reset-login', icon: 'fa-key', label: 'Reset Login Siswa' },
+    { id: 'monitoring', icon: 'fa-desktop', label: 'Monitoring Aktivitas' },
+    { id: 'tokens', icon: 'fa-ticket-alt', label: 'Token Ujian' },
+    { id: 'schedule', icon: 'fa-calendar', label: 'Jadwal TKA Masuk' }
+  ];
+  renderSidebar(menu);
+  renderContent('dashboard-admin-sekolah');
+}
+
+function renderSiswa() {
+  setupDashboardLayout("Portal Siswa", "SISWA");
+  const menu = [
+    { id: 'home', icon: 'fa-home', label: 'Beranda' },
+    { id: 'history', icon: 'fa-history', label: 'Riwayat Ujian' }
+  ];
+  renderSidebar(menu);
+  renderContent('dashboard-siswa');
+}
+
+function renderSidebar(items) {
+  const nav = document.getElementById('sidebar-menu');
+  nav.innerHTML = '';
+  items.forEach(item => {
+    const btn = document.createElement('button');
+    btn.className = `w-full flex items-center gap-3 px-4 py-3 text-sm font-medium rounded-lg transition ${state.activeTab === item.id ? 'bg-blue-600 text-white' : 'text-slate-300 hover:bg-slate-800 hover:text-white'}`;
+    btn.innerHTML = `<i class="fas ${item.icon} w-5"></i> ${item.label}`;
+    btn.onclick = () => {
+      state.activeTab = item.id;
+      renderSidebar(items);
+      renderContent(item.id);
+    };
+    nav.appendChild(btn);
+  });
+}
+
+function renderContent(tabId) {
+  const container = document.getElementById('content-area');
+  container.innerHTML = '<div class="flex justify-center p-10"><div class="loader"></div></div>';
+  setTimeout(() => {
+    let html = '';
+    if (tabId === 'dashboard-admin-pusat') {
+      html = `
+<div class="grid grid-cols-1 md:grid-cols-4 gap-6 mb-8">
+${statCard('Total Sekolah', '50', 'fa-school', 'bg-blue-500')}
+${statCard('Total Siswa', '12,450', 'fa-user-graduate', 'bg-green-500')}
+${statCard('Ujian Aktif', '3', 'fa-file-alt', 'bg-orange-500')}
+${statCard('Soal Tersimpan', '8,920', 'fa-database', 'bg-purple-500')}
+</div>
+<div class="bg-white p-6 rounded-xl shadow-sm border border-gray-100">
+<h3 class="font-bold text-gray-700 mb-4">Statistik Partisipasi Ujian Nasional</h3>
+<canvas id="chartPusat" height="100"></canvas>
+</div>`;
+      container.innerHTML = html;
+      initChartPusat();
+    } else if (tabId === 'dashboard-sekolah') {
+      html = `
+<div class="bg-blue-50 border-l-4 border-blue-500 p-4 mb-6">
+<div class="flex justify-between items-center">
+<div>
+<h3 class="font-bold text-blue-800">${appSettings.SCHOOL_NAME}</h3>
+<p class="text-sm text-blue-600">Kode: ${currentUser.school_code || currentUser.SchoolCode || ''} | Tahun: ${appSettings.ACADEMIC_YEAR}</p>
+</div>
+<button class="bg-blue-600 text-white px-4 py-2 rounded text-sm hover:bg-blue-700">Edit Identitas</button>
+</div>
+</div>
+<div class="grid grid-cols-1 md:grid-cols-3 gap-6 mb-8">
+${statCard('Siswa Aktif', '450', 'fa-users', 'bg-indigo-500')}
+${statCard('Sedang Ujian', '12', 'fa-pen-alt', 'bg-green-500')}
+${statCard('Perlu Reset', '2', 'fa-exclamation-triangle', 'bg-red-500')}
+</div>
+<div class="bg-white rounded-xl shadow-sm border border-gray-100 overflow-hidden">
+<div class="p-4 border-b bg-gray-50 flex justify-between items-center">
+<h3 class="font-bold text-gray-700">Monitoring Ujian Real-Time</h3>
+<button class="text-blue-600 text-sm hover:underline">Refresh Data</button>
+</div>
+<table class="w-full text-sm text-left">
+<thead class="bg-gray-50 text-gray-500">
+<tr><th class="p-3">NIS</th><th class="p-3">Nama</th><th class="p-3">Ujian</th><th class="p-3">Status</th><th class="p-3">Aksi</th></tr>
+</thead>
+<tbody class="divide-y">
+<tr><td class="p-3">99001</td><td class="p-3">Ahmad Santoso</td><td class="p-3">TKA Matematika</td><td class="p-3"><span class="bg-green-100 text-green-700 px-2 py-1 rounded text-xs">Mengerjakan</span></td><td class="p-3"><button class="text-red-500 hover:text-red-700"><i class="fas fa-power-off"></i> Putus</button></td></tr>
+<tr><td class="p-3">99002</td><td class="p-3">Budi Pratama</td><td class="p-3">TKA Matematika</td><td class="p-3"><span class="bg-gray-100 text-gray-700 px-2 py-1 rounded text-xs">Idle</span></td><td class="p-3"><button class="text-red-500 hover:text-red-700"><i class="fas fa-power-off"></i> Putus</button></td></tr>
+</tbody>
+</table>
+</div>`;
+      container.innerHTML = html;
+    } else if (tabId === 'home' || tabId === 'dashboard-siswa') {
+      html = `
+<div class="max-w-4xl mx-auto">
+<div class="bg-white p-6 rounded-xl shadow-sm mb-6 flex items-center gap-4">
+<div class="w-16 h-16 bg-blue-100 rounded-full flex items-center justify-center text-blue-600 text-2xl font-bold">
+${currentUser.FullName.charAt(0)}
+</div>
+<div>
+<h2 class="text-xl font-bold text-gray-800">Halo, ${currentUser.FullName}</h2>
+<p class="text-gray-500 text-sm">NIS: ${currentUser.NIS || '-'} | Kelas: ${currentUser.ClassName || '-'}</p>
+</div>
+</div>
+<h3 class="font-bold text-gray-700 mb-4 text-lg">Ujian Tersedia Untuk Anda</h3>
+<div class="grid gap-4">
+<div class="bg-white p-5 rounded-xl shadow-sm border border-gray-100 hover:shadow-md transition cursor-pointer" onclick="startExamMock()">
+<div class="flex justify-between items-start">
+<div>
+<span class="bg-blue-100 text-blue-700 text-xs font-bold px-2 py-1 rounded mb-2 inline-block">TKA MATEMATIKA</span>
+<h4 class="font-bold text-gray-800 text-lg">Try Out Nasional 1 - Kelas 6</h4>
+<p class="text-sm text-gray-500 mt-1"><i class="far fa-clock mr-1"></i> 60 Menit • 40 Soal</p>
+</div>
+<button class="bg-blue-600 text-white px-4 py-2 rounded-lg text-sm font-bold hover:bg-blue-700">Mulai</button>
+</div>
+</div>
+<div class="bg-white p-5 rounded-xl shadow-sm border border-gray-100 opacity-75">
+<div class="flex justify-between items-start">
+<div>
+<span class="bg-gray-100 text-gray-600 text-xs font-bold px-2 py-1 rounded mb-2 inline-block">SELESAI</span>
+<h4 class="font-bold text-gray-800 text-lg">Latihan IPA Bab 1</h4>
+<p class="text-sm text-gray-500 mt-1">Nilai: 85.00 (Tuntas)</p>
+</div>
+<button class="border border-gray-300 text-gray-600 px-4 py-2 rounded-lg text-sm font-bold hover:bg-gray-50">Lihat Hasil</button>
+</div>
+</div>
+</div>
+</div>`;
+      container.innerHTML = html;
+    } else {
+      container.innerHTML = `<div class="p-10 text-center text-gray-500">Fitur ${tabId} sedang dalam pengembangan.</div>`;
+    }
+  }, 300);
+}
+
+function statCard(title, value, icon, colorClass) {
+  return `
+<div class="bg-white p-5 rounded-xl shadow-sm border border-gray-100 flex items-center gap-4">
+<div class="${colorClass} w-12 h-12 rounded-lg flex items-center justify-center text-white text-xl shadow-lg">
+<i class="fas ${icon}"></i>
+</div>
+<div>
+<p class="text-gray-500 text-xs font-medium uppercase tracking-wider">${title}</p>
+<h3 class="text-2xl font-bold text-gray-800">${value}</h3>
+</div>
+</div>`;
+}
+
+function initChartPusat() {
+  const ctx = document.getElementById('chartPusat');
+  if(ctx) {
+    new Chart(ctx, {
+      type: 'line',
+      data: {
+        labels: ['Sen', 'Sel', 'Rab', 'Kam', 'Jum'],
+        datasets: [{
+          label: 'Peserta Ujian',
+          data: [120, 190, 300, 500, 200],
+          borderColor: 'rgb(59, 130, 246)',
+          tension: 0.4
+        }]
+      },
+      options: { responsive: true, maintainAspectRatio: true, aspectRatio: 3 }
+    });
+  }
+}
+
+function startExamMock() {
+  document.getElementById('dashboard-view').classList.add('hidden');
+  document.getElementById('exam-interface').classList.remove('hidden');
+  document.getElementById('exam-title-display').innerText = "TRY OUT NASIONAL 1";
+  document.getElementById('exam-student-info').innerText = `${currentUser.FullName} - ${currentUser.ClassName || '-'}`;
+  document.getElementById('exam-school-logo').src = appSettings.SCHOOL_LOGO;
+  let time = 3600;
+  state.timerInterval = setInterval(() => {
+    time--;
+    const h = Math.floor(time / 3600);
+    const m = Math.floor((time % 3600) / 60);
+    const s = time % 60;
+    document.getElementById('exam-timer').innerText = `${h.toString().padStart(2,'0')}:${m.toString().padStart(2,'0')}:${s.toString().padStart(2,'0')}`;
+    if(time <= 0) { clearInterval(state.timerInterval); submitExamConfirm(); }
+  }, 1000);
+  renderQuestion(0);
+  renderPalette();
+}
+
+function renderQuestion(index) {
+  state.currentQuestionIndex = index;
+  document.getElementById('q-number').innerText = index + 1;
+  document.getElementById('q-content').innerText = "Ini adalah contoh soal nomor " + (index+1) + ". Dalam implementasi nyata, data ini diambil dari database Supabase.";
+  const optsDiv = document.getElementById('q-options');
+  optsDiv.innerHTML = '';
+  ['A', 'B', 'C', 'D'].forEach(lbl => {
+    const isChecked = state.answers[index] === lbl ? 'checked' : '';
+    optsDiv.innerHTML += `
+<label class="flex items-center gap-3 p-3 border rounded-lg cursor-pointer hover:bg-blue-50 transition ${isChecked ? 'border-blue-500 bg-blue-50' : ''}">
+<input type="radio" name="opt" class="w-4 h-4 text-blue-600" ${isChecked} onchange="saveAnswer('${lbl}')">
+<span class="font-bold text-gray-600 w-6">${lbl}.</span>
+<span class="text-gray-700">Opsi Jawaban ${lbl} untuk soal ini.</span>
+</label>`;
+  });
+  updatePalette();
+}
+
+function saveAnswer(val) {
+  state.answers[state.currentQuestionIndex] = val;
+  updatePalette();
+}
+
+function nextQuestion() {
+  if(state.currentQuestionIndex < 39) renderQuestion(state.currentQuestionIndex + 1);
+}
+
+function prevQuestion() {
+  if(state.currentQuestionIndex > 0) renderQuestion(state.currentQuestionIndex - 1);
+}
+
+function renderPalette() {
+  const div = document.getElementById('question-palette');
+  div.innerHTML = '';
+  for(let i=0; i<40; i++) {
+    div.innerHTML += `<button onclick="renderQuestion(${i})" id="pal-${i}" class="w-8 h-8 rounded text-xs font-bold border border-gray-200 hover:bg-gray-100">${i+1}</button>`;
+  }
+}
+
+function updatePalette() {
+  for(let i=0; i<40; i++) {
+    const btn = document.getElementById(`pal-${i}`);
+    if(i === state.currentQuestionIndex) {
+      btn.className = "w-8 h-8 rounded text-xs font-bold border-2 border-blue-600 bg-blue-600 text-white";
+    } else if (state.answers[i]) {
+      btn.className = "w-8 h-8 rounded text-xs font-bold border border-green-500 bg-green-100 text-green-700";
+    } else {
+      btn.className = "w-8 h-8 rounded text-xs font-bold border border-gray-200 hover:bg-gray-100";
+    }
+  }
+}
+
+function submitExamConfirm() {
+  Swal.fire({
+    title: 'Kumpulkan Ujian?',
+    text: "Jawaban akan disimpan permanen.",
+    icon: 'warning',
+    showCancelButton: true,
+    confirmButtonColor: '#3085d6',
+    cancelButtonColor: '#d33',
+    confirmButtonText: 'Ya, Kumpulkan!'
+  }).then((result) => {
+    if (result.isConfirmed) {
+      clearInterval(state.timerInterval); state.answers = {};
+      document.getElementById('exam-interface').classList.add('hidden');
+      document.getElementById('dashboard-view').classList.remove('hidden');
+      Swal.fire('Berhasil!', 'Ujian telah dikumpulkan.', 'success');
+    }
+  });
+}
+
+function logout() {
+  Swal.fire({
+    title: 'Keluar Aplikasi?',
+    icon: 'question',
+    showCancelButton: true,
+    confirmButtonText: 'Ya'
+  }).then(async (res) => {
+    if(res.isConfirmed) {
+      if (supabaseClient && currentSession?.token) {
+        try {
+          await supabaseClient.rpc('cbt_api', {
+            p_action: 'logoutUser',
+            p_args: [currentSession.token]
+          });
+        } catch(e) {
+          console.error('Logout RPC error:', e);
+        }
+      }
+      localStorage.removeItem(STORAGE_KEY);
+      window.location.hash = '';
+      window.location.reload();
+    }
+  });
+}
+
+function toggleSidebar() {
+  const sb = document.getElementById('sidebar');
+  sb.classList.toggle('hidden');
+  sb.classList.toggle('absolute');
+  sb.classList.toggle('z-50');
+  sb.classList.toggle('h-full');
+}
+
+async function loadPublicSettings() {
+  appSettings = {
+    SCHOOL_NAME: "CBT TKA TERPUSAT",
+    SCHOOL_LOGO: "https://cdn-icons-png.flaticon.com/512/3135/3135755.png",
+    ACADEMIC_YEAR: "2026/2027"
+  };
+  
+  if(supabaseClient) {
+    try {
+      const { data } = await supabaseClient.rpc('cbt_api', {
+        p_action: 'getPublicSettings',
+        p_args: []
+      });
+      if (data) {
+        if (typeof data === 'string') {
+          appSettings = JSON.parse(data);
+        } else {
+          appSettings = data;
+        }
+      }
+    } catch(e) { 
+      console.log("Using default settings"); 
+    }
+  }
+}
+</script>
+</body>
+</html>
