@@ -1261,6 +1261,20 @@
   .id-card-foot { margin-top: 10px; padding-top: 8px; border-top: 1px dashed var(--border); font-size: 11px; color: var(--text-muted); }
   .upload-zone { border: 2px dashed #cbd5e1; border-radius: 12px; padding: 18px 14px; text-align: center; background: #f8fafc; transition: border-color 0.15s ease, background 0.15s ease; }
   .upload-zone.dragover { border-color: var(--primary); background: var(--primary-light); }
+  .q-image { max-width: 100%; }
+  .option-body { flex: 1; display: flex; flex-direction: column; gap: 4px; min-width: 0; }
+  .option-choice-card input[type="checkbox"] { width: 18px; height: 18px; accent-color: var(--primary); flex-shrink: 0; margin-top: 2px; }
+  .bs-table { display: flex; flex-direction: column; gap: 10px; }
+  .bs-item { display: flex; align-items: flex-start; justify-content: space-between; gap: 14px; flex-wrap: wrap; padding: 12px 14px; border: 1px solid var(--border); border-radius: 12px; background: #fff; }
+  .bs-statement { display: flex; gap: 8px; flex: 1; min-width: 220px; font-size: 14.5px; line-height: 1.6; color: var(--text-main); }
+  .bs-statement-body { flex: 1; min-width: 0; }
+  .bs-choice { display: flex; gap: 8px; flex-shrink: 0; }
+  .bs-opt { display: inline-flex; align-items: center; gap: 6px; padding: 7px 14px; border: 1.5px solid var(--border); border-radius: 9px; font-size: 12.5px; font-weight: 700; cursor: pointer; background: #f8fafc; color: #475569; transition: all 0.15s ease; }
+  .bs-opt input { width: 15px; height: 15px; accent-color: var(--primary); }
+  .bs-opt:hover { border-color: var(--primary); }
+  .bs-opt.selected.benar { border-color: var(--success); background: var(--success-light); color: var(--success); }
+  .bs-opt.selected.salah { border-color: var(--danger); background: var(--danger-light); color: var(--danger); }
+  .img-field .img-preview img { max-height: 100px; }
 
   @media print {
     .sidebar, .topbar, .sidebar-backdrop, .no-print { display: none !important; }
@@ -2919,6 +2933,436 @@ async function deleteBankAction(bankId) {
 }
 
 /* ================= ADMIN PUSAT: SOAL DALAM BANK ================= */
+// Catatan: helper tipe soal (normalizeQuestionType, questionTypeLabel, questionTypeBadge) juga dipakai runner siswa & laporan hasil.
+const QUESTION_TYPE_OPTIONS = [
+  { value: 'MULTIPLE_CHOICE', label: 'Pilihan Ganda' },
+  { value: 'MULTIPLE_ANSWER', label: 'Pilihan Ganda Kompleks' },
+  { value: 'TRUE_FALSE', label: 'Benar / Salah' }
+];
+
+function normalizeQuestionType(v) {
+  const s = String(v ?? '').trim().toUpperCase().replace(/[\s/-]+/g, '_');
+  if (['', 'PG', 'PILIHAN_GANDA', 'MULTIPLE_CHOICE', 'MC'].includes(s)) return 'MULTIPLE_CHOICE';
+  if (['PGK', 'PILIHAN_GANDA_KOMPLEKS', 'PILIHAN_KOMPLEKS', 'MULTIPLE_ANSWER', 'MULTIPLE_CHOICE_COMPLEX', 'COMPLEX_MULTIPLE_CHOICE', 'MULTIPLE_SELECT'].includes(s)) return 'MULTIPLE_ANSWER';
+  if (['BS', 'BENAR_SALAH', 'BS_PERNYATAAN', 'BENAR_SALAH_PERNYATAAN', 'TRUE_FALSE', 'TF'].includes(s)) return 'TRUE_FALSE';
+  return s || 'MULTIPLE_CHOICE';
+}
+
+function questionTypeLabel(type) {
+  const t = normalizeQuestionType(type);
+  if (t === 'MULTIPLE_ANSWER') return 'Pilihan Ganda Kompleks';
+  if (t === 'TRUE_FALSE') return 'Benar / Salah';
+  return 'Pilihan Ganda';
+}
+
+function questionTypeBadge(type) {
+  const t = normalizeQuestionType(type);
+  if (t === 'MULTIPLE_ANSWER') return badge('PG Kompleks', 'purple');
+  if (t === 'TRUE_FALSE') return badge('Benar / Salah', 'yellow');
+  return badge('Pilihan Ganda', 'blue');
+}
+
+function formatAnswerKey(q) {
+  const type = normalizeQuestionType(q && q.question_type);
+  const raw = String((q && q.answer_key) || '').trim();
+  if (!raw) return '-';
+  if (type === 'TRUE_FALSE') {
+    return raw.split(/[,;|]+/).map(pair => {
+      const p = pair.split(':');
+      if (p.length < 2) return pair;
+      const val = /^(BENAR|B|TRUE|T|1)$/.test(p[1].toUpperCase()) ? 'B' : 'S';
+      return `${p[0]}: ${val}`;
+    }).join(', ');
+  }
+  if (type === 'MULTIPLE_ANSWER') return raw.split(/[\s,;|]+/).filter(Boolean).join(', ');
+  return raw;
+}
+
+function isValidImageRef(v) {
+  const s = String(v || '').trim();
+  if (!s) return true;
+  if (s.length > 1600000) return false;
+  return /^(https?:\/\/|data:image\/(png|jpe?g|gif|webp|bmp);base64,|\/|\.\/|\.\.\/)/i.test(s);
+}
+
+function imageFieldHtml(id, label, value) {
+  const v = String(value || '');
+  return `<div class="img-field" data-img="${esc(id)}" style="margin-top:6px;">
+    <div style="display:flex; gap:6px; align-items:center; flex-wrap:wrap;">
+      <span style="font-size:12px; font-weight:700; color:#475569; min-width:96px;">${esc(label || 'Gambar')}</span>
+      <input type="text" class="form-control img-url" value="${esc(v)}" placeholder="URL gambar https://... atau unggah file" style="flex:1; min-width:150px; font-size:12.5px; padding:7px 10px;">
+      <button type="button" class="btn btn-outline btn-sm img-pick" title="Unggah gambar dari perangkat"><i class="fa-solid fa-image"></i> Unggah</button>
+      <button type="button" class="btn btn-outline btn-sm img-clear" title="Hapus gambar"><i class="fa-solid fa-xmark"></i></button>
+      <input type="file" class="img-file" accept="image/*" style="display:none;">
+    </div>
+    <div class="img-preview" style="margin-top:6px; display:${v && isValidImageRef(v) ? 'block' : 'none'};"><img src="${v && isValidImageRef(v) ? esc(v) : ''}" alt="Pratinjau gambar" style="max-height:100px; max-width:100%; border-radius:8px; border:1px solid var(--border);"></div>
+  </div>`;
+}
+
+function imageFieldValue(root, id) {
+  if (!root) return '';
+  let el = null;
+  if (id) el = root.querySelector(`.img-field[data-img="${id}"] .img-url`);
+  else el = root.querySelector('.img-field .img-url');
+  return el ? String(el.value || '').trim() : '';
+}
+
+function processImageFile(file) {
+  return new Promise((resolve, reject) => {
+    if (!file) { reject(new Error('File gambar tidak ditemukan.')); return; }
+    if (!/^image\//i.test(file.type || '')) { reject(new Error('File harus berupa gambar (PNG, JPG, WEBP, GIF).')); return; }
+    if (Number(file.size || 0) > 5 * 1024 * 1024) { reject(new Error('Ukuran file gambar maksimal 5 MB.')); return; }
+    const reader = new FileReader();
+    reader.onerror = () => reject(new Error('File gambar tidak dapat dibaca.'));
+    reader.onload = () => {
+      const dataUrl = String(reader.result || '');
+      if (!/^data:image\//i.test(dataUrl)) { reject(new Error('File bukan gambar yang valid.')); return; }
+      const isJsdom = typeof navigator !== 'undefined' && /jsdom/i.test(navigator.userAgent || '');
+      const finish = (out) => {
+        if (String(out).length > 1600000) reject(new Error('Gambar terlalu besar setelah diproses. Gunakan gambar yang lebih kecil (maksimal sekitar 1 MB).'));
+        else resolve(out);
+      };
+      if (isJsdom || typeof Image === 'undefined' || typeof document === 'undefined') { finish(dataUrl); return; }
+      if (file.type === 'image/gif' && dataUrl.length <= 1400000) { finish(dataUrl); return; }
+      try {
+        const img = new Image();
+        img.onload = () => {
+          try {
+            const maxDim = 1280;
+            let w = img.naturalWidth || img.width || 0;
+            let h = img.naturalHeight || img.height || 0;
+            if (!w || !h) { finish(dataUrl); return; }
+            const scale = Math.min(1, maxDim / Math.max(w, h));
+            w = Math.max(1, Math.round(w * scale));
+            h = Math.max(1, Math.round(h * scale));
+            const canvas = document.createElement('canvas');
+            canvas.width = w; canvas.height = h;
+            let ctx = null;
+            try { ctx = canvas.getContext('2d'); } catch (e) { ctx = null; }
+            if (!ctx) { finish(dataUrl); return; }
+            ctx.fillStyle = '#ffffff';
+            ctx.fillRect(0, 0, w, h);
+            ctx.drawImage(img, 0, 0, w, h);
+            let out = '';
+            try { out = canvas.toDataURL('image/jpeg', 0.82); } catch (e) { out = ''; }
+            if (!out || out === 'data:,') { finish(dataUrl); return; }
+            if (dataUrl.length <= 900000 && out.length > dataUrl.length) out = dataUrl;
+            finish(out);
+          } catch (e) { finish(dataUrl); }
+        };
+        img.onerror = () => finish(dataUrl);
+        img.src = dataUrl;
+      } catch (e) { finish(dataUrl); }
+    };
+    reader.readAsDataURL(file);
+  });
+}
+
+function bindImageFields(root) {
+  if (!root) return;
+  root.querySelectorAll('.img-field').forEach(box => {
+    if (box.getAttribute('data-bound') === '1') return;
+    box.setAttribute('data-bound', '1');
+    const url = box.querySelector('.img-url');
+    const prev = box.querySelector('.img-preview');
+    const prevImg = prev ? prev.querySelector('img') : null;
+    const pick = box.querySelector('.img-pick');
+    const file = box.querySelector('.img-file');
+    const clear = box.querySelector('.img-clear');
+    const sync = () => {
+      const v = url ? String(url.value || '').trim() : '';
+      if (prev && prevImg) {
+        if (v && isValidImageRef(v)) {
+          prevImg.setAttribute('src', v);
+          prev.style.display = 'block';
+        } else {
+          prevImg.removeAttribute('src');
+          prev.style.display = 'none';
+        }
+      }
+    };
+    if (url) {
+      url.addEventListener('input', sync);
+      url.addEventListener('change', sync);
+    }
+    if (pick && file) pick.addEventListener('click', () => file.click());
+    if (file) {
+      file.addEventListener('change', () => {
+        const f = file.files && file.files[0];
+        if (!f) return;
+        processImageFile(f).then(dataUrl => {
+          if (url) url.value = dataUrl;
+          sync();
+        }).catch(err => {
+          try { Swal.fire('Gagal Memuat Gambar', (err && err.message) || 'File gambar tidak valid.', 'error'); } catch (e) { /* ignore */ }
+        });
+      });
+    }
+    if (clear) {
+      clear.addEventListener('click', () => {
+        if (url) url.value = '';
+        if (file) file.value = '';
+        sync();
+      });
+    }
+  });
+}
+
+function answerKeySet(q, type) {
+  const list = Array.isArray(q.options) ? q.options : [];
+  const fromOpts = list.filter(o => o && (o.is_correct === true || String(o.is_correct).toUpperCase() === 'TRUE')).map(o => String(o.label || '').toUpperCase()).filter(l => /^[A-E]$/.test(l));
+  const raw = String(q.answer_key || '').toUpperCase().trim();
+  let fromKey = [];
+  if (type === 'MULTIPLE_ANSWER') fromKey = raw.split(/[\s,;|+]+/).filter(x => /^[A-E]$/.test(x));
+  else if (type === 'MULTIPLE_CHOICE') fromKey = raw ? [raw.replace(/^([A-E])[.)\s]*$/, '$1')].filter(x => /^[A-E]$/.test(x)) : [];
+  return new Set(fromKey.length ? fromKey : fromOpts);
+}
+
+function initialTfRows(q) {
+  const raw = String(q.answer_key || '').toUpperCase().trim();
+  const map = {};
+  if (raw) {
+    raw.split(/[,;|\s]+/).forEach(pair => {
+      const p = pair.split(':');
+      if (p[0] && p[1]) map[p[0]] = /^(BENAR|B|TRUE|T|1)$/.test(p[1]) ? 'BENAR' : 'SALAH';
+    });
+  }
+  let rows = (q.options || []).map((o, i) => ({
+    text: o.text || '',
+    image: o.image || '',
+    val: map[String(i + 1)] || ((o.is_correct === true || String(o.is_correct).toUpperCase() === 'TRUE') ? 'BENAR' : 'SALAH')
+  }));
+  if (!rows.length) rows = [{ text: '', image: '', val: 'BENAR' }, { text: '', image: '', val: 'SALAH' }];
+  while (rows.length < 2) rows.push({ text: '', image: '', val: 'SALAH' });
+  return rows;
+}
+
+function syncQuestionFormData(popup) {
+  const t = popup.__renderedType;
+  const area = popup.querySelector('#question-answer-area');
+  if (!area || !t) return;
+  if (t === 'TRUE_FALSE') {
+    popup.__tfData = Array.from(area.querySelectorAll('.q-bs-row')).map(row => ({
+      text: String((row.querySelector('.bs-text') || {}).value || ''),
+      image: imageFieldValue(row, ''),
+      val: String((row.querySelector('.bs-key') || {}).value || 'BENAR') === 'SALAH' ? 'SALAH' : 'BENAR'
+    }));
+  } else {
+    const rows = Array.from(area.querySelectorAll('.q-opt-row'));
+    const correct = new Set();
+    rows.forEach(row => {
+      const l = row.getAttribute('data-label');
+      const chk = row.querySelector('input[name="correct"]');
+      if (chk && chk.checked) correct.add(l);
+    });
+    const eToggle = area.querySelector('#f-opt_e_enable');
+    popup.__pgData = {
+      options: rows.map(row => ({
+        label: row.getAttribute('data-label'),
+        text: String((row.querySelector('.opt-text') || {}).value || ''),
+        image: imageFieldValue(row, ''),
+        correct: correct.has(row.getAttribute('data-label'))
+      })),
+      hasE: eToggle ? !!eToggle.checked : popup.__pgData.hasE
+    };
+  }
+}
+
+function renderQuestionAnswerArea(popup) {
+  syncQuestionFormData(popup);
+  const type = popup.querySelector('#f-question_type').value;
+  const area = popup.querySelector('#question-answer-area');
+  if (!area) return;
+  popup.__renderedType = type;
+  const labels = ['A', 'B', 'C', 'D', 'E'];
+  if (type === 'TRUE_FALSE') {
+    const rows = popup.__tfData || [];
+    area.innerHTML = `<div class="form-section-title">Pernyataan Benar / Salah <span style="font-weight:500; text-transform:none; color:var(--text-muted);">(tulis pernyataan lalu pilih BENAR atau SALAH; maksimal 8 pernyataan)</span></div>
+      <div id="bs-rows">${rows.map((s, i) => `<div class="q-bs-row" data-idx="${i}" style="margin-bottom:10px; padding:8px 10px; border:1px solid var(--border); border-radius:10px; background:#f8fafc;">
+        <div style="display:flex; gap:8px; align-items:center;">
+          <span style="font-weight:800; font-size:13px; width:22px; flex-shrink:0;">${i + 1}.</span>
+          <input type="text" class="form-control bs-text" value="${esc(s.text)}" placeholder="Tuliskan pernyataan ${i + 1}">
+          <select class="form-control bs-key" style="width:106px; flex-shrink:0; font-weight:700;">
+            <option value="BENAR" ${s.val === 'BENAR' ? 'selected' : ''}>BENAR</option>
+            <option value="SALAH" ${s.val !== 'BENAR' ? 'selected' : ''}>SALAH</option>
+          </select>
+          <button type="button" class="btn btn-outline btn-sm bs-remove" title="Hapus pernyataan"><i class="fa-solid fa-trash"></i></button>
+        </div>
+        ${imageFieldHtml('bs_img_' + i, 'Gambar pernyataan', s.image || '')}
+      </div>`).join('')}</div>
+      <button type="button" class="btn btn-outline btn-sm" id="bs-add-btn"><i class="fa-solid fa-plus"></i> Tambah Pernyataan</button>`;
+    bindImageFields(area);
+    const addBtn = area.querySelector('#bs-add-btn');
+    if (addBtn) {
+      addBtn.addEventListener('click', () => {
+        syncQuestionFormData(popup);
+        if ((popup.__tfData || []).length >= 8) { notify('Maksimal 8 pernyataan Benar/Salah.', 'warning'); return; }
+        popup.__tfData = (popup.__tfData || []).concat([{ text: '', image: '', val: 'BENAR' }]);
+        renderTfAreaOnly(popup);
+      });
+    }
+    area.querySelectorAll('.bs-remove').forEach(btn => {
+      btn.addEventListener('click', () => {
+        const row = btn.closest('.q-bs-row');
+        const idx = Number(row.getAttribute('data-idx'));
+        syncQuestionFormData(popup);
+        popup.__tfData = (popup.__tfData || []).filter((_, i) => i !== idx);
+        if (!popup.__tfData.length) popup.__tfData = [{ text: '', image: '', val: 'BENAR' }];
+        renderTfAreaOnly(popup);
+      });
+    });
+  } else {
+    const data = popup.__pgData || { options: [], hasE: false };
+    const multi = type === 'MULTIPLE_ANSWER';
+    const hasE = !!data.hasE || data.options.some(o => o.label === 'E' && (o.text || o.image));
+    const inputType = multi ? 'checkbox' : 'radio';
+    area.innerHTML = `<div class="form-section-title">${multi ? 'Pilihan Jawaban <span style="font-weight:500; text-transform:none; color:var(--text-muted);">(centang minimal 2 opsi yang benar)</span>' : 'Pilihan Jawaban <span style="font-weight:500; text-transform:none; color:var(--text-muted);">(pilih radio di kiri untuk menandai jawaban benar)</span>'}</div>
+      ${labels.map(l => {
+        const o = data.options.find(x => x.label === l) || { label: l, text: '', image: '', correct: false };
+        const shown = hasE || l !== 'E';
+        return `<div class="q-opt-row" data-label="${l}" style="display:${shown ? 'block' : 'none'}; margin-bottom:10px; padding:8px 10px; border:1px solid var(--border); border-radius:10px; background:#f8fafc;">
+          <div style="display:flex; gap:8px; align-items:center;">
+            <label style="display:flex; align-items:center; gap:6px; width:56px; flex-shrink:0; font-weight:800; font-size:13px; cursor:pointer;" title="Tandai sebagai jawaban benar">
+              <input type="${inputType}" name="correct" value="${l}" ${o.correct ? 'checked' : ''} style="accent-color:var(--primary); width:16px; height:16px;"> ${l}.
+            </label>
+            <input type="text" class="form-control opt-text" data-label="${l}" value="${esc(o.text || '')}" placeholder="Teks pilihan ${l}${l === 'E' ? ' (opsional)' : ''}">
+          </div>
+          ${imageFieldHtml('opt_img_' + l, 'Gambar opsi ' + l, o.image || '')}
+        </div>`;
+      }).join('')}
+      <div style="margin-top:4px;">${checkboxHtml('opt_e_enable', hasE, 'Aktifkan pilihan E')}</div>`;
+    bindImageFields(area);
+    const toggle = area.querySelector('#f-opt_e_enable');
+    const eRow = area.querySelector('.q-opt-row[data-label="E"]');
+    if (toggle && eRow) {
+      toggle.addEventListener('change', () => {
+        eRow.style.display = toggle.checked ? 'block' : 'none';
+        if (!toggle.checked) {
+          const inp = eRow.querySelector('.opt-text');
+          if (inp) inp.value = '';
+          const img = eRow.querySelector('.img-url');
+          if (img) img.value = '';
+          const prev = eRow.querySelector('.img-preview');
+          if (prev) prev.style.display = 'none';
+          const c = eRow.querySelector('input[name="correct"]');
+          if (c) c.checked = false;
+          if (!multi) {
+            const extra = Array.from(area.querySelectorAll('.q-opt-row:not([data-label="E"]) input[name="correct"]:checked'));
+            if (extra.length > 1) extra.slice(1).forEach(x => { x.checked = false; });
+          }
+        }
+      });
+    }
+    if (!multi) {
+      area.querySelectorAll('.q-opt-row input[name="correct"]').forEach(inp => {
+        inp.addEventListener('change', () => {
+          area.querySelectorAll('.q-opt-row input[name="correct"]').forEach(other => { if (other !== inp) other.checked = false; });
+        });
+      });
+    }
+  }
+}
+
+function renderTfAreaOnly(popup) {
+  popup.__renderedType = null;
+  const saved = popup.__tfData;
+  // render ulang area TF memakai data yang sudah tersinkron
+  const area = popup.querySelector('#question-answer-area');
+  if (!area) return;
+  popup.__renderedType = 'TRUE_FALSE';
+  const rows = saved || [];
+  area.innerHTML = `<div class="form-section-title">Pernyataan Benar / Salah <span style="font-weight:500; text-transform:none; color:var(--text-muted);">(tulis pernyataan lalu pilih BENAR atau SALAH; maksimal 8 pernyataan)</span></div>
+    <div id="bs-rows">${rows.map((s, i) => `<div class="q-bs-row" data-idx="${i}" style="margin-bottom:10px; padding:8px 10px; border:1px solid var(--border); border-radius:10px; background:#f8fafc;">
+      <div style="display:flex; gap:8px; align-items:center;">
+        <span style="font-weight:800; font-size:13px; width:22px; flex-shrink:0;">${i + 1}.</span>
+        <input type="text" class="form-control bs-text" value="${esc(s.text)}" placeholder="Tuliskan pernyataan ${i + 1}">
+        <select class="form-control bs-key" style="width:106px; flex-shrink:0; font-weight:700;">
+          <option value="BENAR" ${s.val === 'BENAR' ? 'selected' : ''}>BENAR</option>
+          <option value="SALAH" ${s.val !== 'BENAR' ? 'selected' : ''}>SALAH</option>
+        </select>
+        <button type="button" class="btn btn-outline btn-sm bs-remove" title="Hapus pernyataan"><i class="fa-solid fa-trash"></i></button>
+      </div>
+      ${imageFieldHtml('bs_img_' + i, 'Gambar pernyataan', s.image || '')}
+    </div>`).join('')}</div>
+    <button type="button" class="btn btn-outline btn-sm" id="bs-add-btn"><i class="fa-solid fa-plus"></i> Tambah Pernyataan</button>`;
+  bindImageFields(area);
+  const addBtn = area.querySelector('#bs-add-btn');
+  if (addBtn) {
+    addBtn.addEventListener('click', () => {
+      syncQuestionFormData(popup);
+      if ((popup.__tfData || []).length >= 8) { notify('Maksimal 8 pernyataan Benar/Salah.', 'warning'); return; }
+      popup.__tfData = (popup.__tfData || []).concat([{ text: '', image: '', val: 'BENAR' }]);
+      renderTfAreaOnly(popup);
+    });
+  }
+  area.querySelectorAll('.bs-remove').forEach(btn => {
+    btn.addEventListener('click', () => {
+      const row = btn.closest('.q-bs-row');
+      const idx = Number(row.getAttribute('data-idx'));
+      syncQuestionFormData(popup);
+      popup.__tfData = (popup.__tfData || []).filter((_, i) => i !== idx);
+      if (!popup.__tfData.length) popup.__tfData = [{ text: '', image: '', val: 'BENAR' }];
+      renderTfAreaOnly(popup);
+    });
+  });
+}
+
+function collectQuestionForm(popup, bankId, questionId) {
+  const form = popup.querySelector('#modal-form');
+  const f = readForm(form);
+  const type = popup.querySelector('#f-question_type').value;
+  const qimg = imageFieldValue(popup, 'question_image');
+  const simg = imageFieldValue(popup, 'stimulus_image');
+  if (!f.question_text && !qimg) throw new Error('Teks soal atau gambar soal wajib diisi.');
+  if (!isValidImageRef(qimg)) throw new Error('Gambar soal harus berupa URL http(s) atau unggah file gambar.');
+  if (!isValidImageRef(simg)) throw new Error('Gambar stimulus harus berupa URL http(s) atau unggah file gambar.');
+  const score = f.score === '' ? 1 : Number(f.score);
+  if (!isFinite(score) || score <= 0) throw new Error('Skor soal harus berupa angka lebih dari 0.');
+  const options = [];
+  if (type === 'TRUE_FALSE') {
+    const rows = Array.from(popup.querySelectorAll('#question-answer-area .q-bs-row')).map(row => ({
+      text: String((row.querySelector('.bs-text') || {}).value || '').trim(),
+      image: imageFieldValue(row, ''),
+      val: String((row.querySelector('.bs-key') || {}).value || 'BENAR') === 'SALAH' ? 'SALAH' : 'BENAR'
+    })).filter(r => r.text !== '' || r.image !== '');
+    if (!rows.length) throw new Error('Minimal 1 pernyataan Benar/Salah diperlukan.');
+    if (rows.length > 8) throw new Error('Maksimal 8 pernyataan Benar/Salah.');
+    rows.forEach((r, i) => {
+      if (!isValidImageRef(r.image)) throw new Error(`Gambar pernyataan ${i + 1} harus berupa URL http(s) atau unggah file gambar.`);
+      options.push({ label: String(i + 1), text: r.text, image: r.image, is_correct: r.val === 'BENAR' });
+    });
+  } else {
+    const labels = ['A', 'B', 'C', 'D', 'E'];
+    for (const l of labels) {
+      const row = popup.querySelector(`#question-answer-area .q-opt-row[data-label="${l}"]`);
+      if (!row || row.style.display === 'none') continue;
+      const txt = String((row.querySelector('.opt-text') || {}).value || '').trim();
+      const img = imageFieldValue(row, '');
+      const chk = row.querySelector('input[name="correct"]');
+      const isCorrect = !!(chk && chk.checked);
+      if (!isValidImageRef(img)) throw new Error(`Gambar opsi ${l} harus berupa URL http(s) atau unggah file gambar.`);
+      if (txt !== '' || img !== '' || isCorrect) options.push({ label: l, text: txt, image: img, is_correct: isCorrect });
+    }
+    if (options.length < 2) throw new Error('Minimal 2 opsi jawaban diperlukan.');
+    if (options.length > 5) throw new Error('Maksimal 5 opsi jawaban.');
+    const bad = options.find(o => !o.text && !o.image);
+    if (bad) throw new Error(`Teks atau gambar opsi ${bad.label} tidak boleh kosong.`);
+    const correctCount = options.filter(o => o.is_correct).length;
+    if (type === 'MULTIPLE_ANSWER') {
+      if (correctCount < 2) throw new Error('Pilihan Ganda Kompleks memerlukan minimal 2 opsi bertanda benar.');
+    } else if (correctCount !== 1) {
+      throw new Error(correctCount === 0 ? 'Tandai satu opsi sebagai jawaban benar.' : 'Hanya satu opsi yang boleh ditandai sebagai jawaban benar.');
+    }
+  }
+  return {
+    bank_id: bankId, question_id: questionId || '', question_type: type,
+    question_text: f.question_text || '', stimulus: f.stimulus || '',
+    question_image: qimg, stimulus_image: simg,
+    score: score, indicator: f.indicator || '', competency: f.competency || '', category: f.category || '',
+    options: options
+  };
+}
+
 async function pageQuestions() {
   const bankId = state.currentBankId;
   if (!bankId) return emptyState('fa-folder-tree', 'Bank soal belum dipilih', 'Buka menu Bank Soal Pusat lalu pilih salah satu bank soal.');
@@ -2931,13 +3375,16 @@ async function pageQuestions() {
   const totalScore = list.reduce((a, q) => a + Number(q.score || 0), 0);
   const rows = list.map((q, i) => {
     const opts = Array.isArray(q.options) ? q.options : [];
-    const optionsHtml = opts.map(o => `<div style="font-size:12px; line-height:1.5;"><strong>${esc(o.label)}.</strong> ${esc(o.text)}</div>`).join('') || '<span class="cell-sub">-</span>';
+    const type = normalizeQuestionType(q.question_type);
+    const optionsHtml = opts.map(o => `<div style="font-size:12px; line-height:1.5;"><strong>${esc(o.label)}.</strong> ${esc(o.text || '')}${o.image ? ' <span class="badge badge-gray" style="font-size:10px; padding:1px 6px;"><i class="fa-solid fa-image"></i> Gambar</span>' : ''}${type === 'TRUE_FALSE' ? ' ' + badge((o.is_correct === true || String(o.is_correct).toUpperCase() === 'TRUE') ? 'BENAR' : 'SALAH', (o.is_correct === true || String(o.is_correct).toUpperCase() === 'TRUE') ? 'green' : 'red') : ''}</div>`).join('') || '<span class="cell-sub">-</span>';
     const text = String(q.question_text || '');
+    const hasImg = q.question_image || q.stimulus_image || opts.some(o => o.image);
     return [
       String(i + 1),
-      `<strong>${esc(text.length > 140 ? text.slice(0, 140) + '…' : text)}</strong>${q.category ? `<span class="cell-sub">Kategori: ${esc(q.category)}</span>` : ''}${q.indicator ? `<span class="cell-sub">Indikator: ${esc(q.indicator)}</span>` : ''}`,
+      `<div style="margin-bottom:4px;">${questionTypeBadge(type)}${hasImg ? ' <span class="badge badge-gray" style="font-size:10px; padding:2px 7px;" title="Soal memiliki gambar"><i class="fa-solid fa-image"></i></span>' : ''}</div>
+       <strong>${esc(text.length > 140 ? text.slice(0, 140) + '…' : (text || '(soal bergambar)'))}</strong>${q.category ? `<span class="cell-sub">Kategori: ${esc(q.category)}</span>` : ''}${q.indicator ? `<span class="cell-sub">Indikator: ${esc(q.indicator)}</span>` : ''}`,
       optionsHtml,
-      badge(esc(q.answer_key || '-'), 'green'),
+      badge(esc(formatAnswerKey(q)), 'green'),
       esc(q.score),
       `<div class="actions-inline">
         <button class="btn btn-outline btn-sm" onclick="openQuestionForm('${esc(bankId)}', '${esc(q.question_id)}')"><i class="fa-solid fa-pen"></i> Edit</button>
@@ -2945,6 +3392,7 @@ async function pageQuestions() {
       </div>`
     ];
   });
+  const countType = (t) => list.filter(q => normalizeQuestionType(q.question_type) === t).length;
   return `
   ${pageHeader(esc(bank.bank_title || 'Bank Soal'), `Mata pelajaran: <strong>${esc(bank.subject_name || '-')}</strong>${bank.school_name ? ' • ' + esc(bank.school_name) : ''} • Kelola soal dan kunci jawaban pada bank soal ini.`,
     `<button class="btn btn-outline" onclick="switchTab('banks')"><i class="fa-solid fa-arrow-left"></i> Kembali ke Bank Soal</button>
@@ -2955,7 +3403,9 @@ async function pageQuestions() {
   <div class="stats-grid">
     ${statCard('Jumlah Soal', fmtNum(list.length), 'fa-file-circle-question', 'blue', 'Pada bank ini')}
     ${statCard('Total Skor', fmtNum(totalScore), 'fa-star', 'orange', 'Akumulasi skor soal')}
-    ${statCard('Pilihan Ganda', fmtNum(list.filter(q => String(q.question_type || 'MULTIPLE_CHOICE') === 'MULTIPLE_CHOICE').length), 'fa-list-check', 'green', 'Tipe soal')}
+    ${statCard('Pilihan Ganda', fmtNum(countType('MULTIPLE_CHOICE')), 'fa-list-check', 'green', 'Tipe soal')}
+    ${statCard('PG Kompleks', fmtNum(countType('MULTIPLE_ANSWER')), 'fa-square-check', 'purple', 'Tipe soal')}
+    ${statCard('Benar / Salah', fmtNum(countType('TRUE_FALSE')), 'fa-circle-check', 'yellow', 'Tipe soal')}
   </div>
   ${tableCard('Daftar Soal', 'fa-list', ['No', 'Teks Soal', 'Pilihan Jawaban', 'Kunci', 'Skor', 'Aksi'], rows, '',
     { emptyIcon: 'fa-file-circle-question', emptyTitle: 'Belum ada soal', emptySub: 'Klik "Tambah Soal" untuk menuliskan soal pertama pada bank ini.' })}
@@ -2966,79 +3416,54 @@ function openQuestionForm(bankId, questionId) {
   const list = pageData.questions || [];
   const q = questionId ? list.find(x => x.question_id === questionId) : null;
   if (questionId && !q) { notify('Soal tidak ditemukan. Muat ulang halaman.', 'error'); return; }
-  const v = q || { question_text: '', score: 1, indicator: '', competency: '', category: '', stimulus: '', options: [], answer_key: 'A' };
+  const v = q || { question_type: 'MULTIPLE_CHOICE', question_text: '', score: 1, indicator: '', competency: '', category: '', stimulus: '', question_image: '', stimulus_image: '', options: [], answer_key: '' };
+  const type = normalizeQuestionType(v.question_type);
+  const labels = ['A', 'B', 'C', 'D', 'E'];
   const optMap = {};
   (v.options || []).forEach(o => { optMap[String(o.label || '').toUpperCase()] = o; });
-  const labels = ['A', 'B', 'C', 'D', 'E'];
-  const correct = String(v.answer_key || (v.options || []).filter(o => o.is_correct).map(o => o.label)[0] || 'A').toUpperCase();
-  const hasE = !!optMap['E'];
-  const optRows = labels.map(l => {
-    const o = optMap[l];
-    const visible = hasE || l !== 'E';
-    return `<div class="q-opt-row" data-label="${l}" style="gap:8px; align-items:center; margin-bottom:8px; ${visible ? 'display:flex;' : 'display:none;'}">
-      <label style="display:flex; align-items:center; gap:6px; width:58px; flex-shrink:0; font-weight:700; font-size:13px; cursor:pointer;" title="Tandai sebagai jawaban benar">
-        <input type="radio" name="correct" value="${l}" ${correct === l ? 'checked' : ''} style="accent-color:var(--primary); width:16px; height:16px;"> ${l}.
-      </label>
-      <input type="text" class="form-control opt-text" data-label="${l}" value="${esc(o ? o.text : '')}" placeholder="Teks pilihan ${l}${l === 'E' ? ' (opsional)' : ''}">
-    </div>`;
-  }).join('');
+  const correctSet = answerKeySet(Object.assign({}, v, { question_type: type }), type);
+  if (!q && type === 'MULTIPLE_CHOICE' && !correctSet.size) correctSet.add('A');
+  const hasE = !!optMap['E'] || correctSet.has('E');
   const html = `<form id="modal-form" autocomplete="off">
-    ${fg('Teks Soal <span style="color:var(--danger)">*</span>', textareaHtml('question_text', v.question_text || '', 'rows="4" placeholder="Tuliskan pertanyaan di sini..."'))}
-    ${fg('Stimulus / Bacaan (opsional)', textareaHtml('stimulus', v.stimulus || '', 'rows="3" placeholder="Teks bacaan, gambar, atau konteks soal bila ada..."'))}
     <div class="form-grid">
+      ${fg('Jenis Soal <span style="color:var(--danger)">*</span>', selectHtml('question_type', optsHtml(QUESTION_TYPE_OPTIONS, 'value', 'label', type)))}
       ${fg('Skor Soal', inputHtml('score', v.score ?? 1, 'type="number" min="0.01" step="0.01"'))}
+    </div>
+    ${fg('Teks Soal <span style="color:var(--danger)">*</span>', textareaHtml('question_text', v.question_text || '', 'rows="4" placeholder="Tuliskan pertanyaan di sini... (boleh dikosongkan bila soal hanya berupa gambar)"'))}
+    ${imageFieldHtml('question_image', 'Gambar Soal', v.question_image || '')}
+    ${fg('Stimulus / Bacaan (opsional)', textareaHtml('stimulus', v.stimulus || '', 'rows="3" placeholder="Teks bacaan, gambar, atau konteks soal bila ada..."'))}
+    ${imageFieldHtml('stimulus_image', 'Gambar Stimulus', v.stimulus_image || '')}
+    <div class="form-grid">
       ${fg('Kategori', inputHtml('category', v.category || '', 'placeholder="Opsional"'))}
       ${fg('Indikator Soal', inputHtml('indicator', v.indicator || '', 'placeholder="Opsional"'))}
       ${fg('Kompetensi / Materi', inputHtml('competency', v.competency || '', 'placeholder="Opsional"'))}
     </div>
-    <div class="form-section-title">Pilihan Jawaban <span style="font-weight:500; text-transform:none; color:var(--text-muted);">(pilih radio di kiri untuk menandai jawaban benar)</span></div>
-    ${optRows}
-    <div style="margin-top:4px;">${checkboxHtml('opt_e_enable', hasE, 'Aktifkan pilihan E')}</div>
+    <div id="question-answer-area"></div>
   </form>${modalFooter(q ? 'Simpan Perubahan' : 'Tambah Soal')}`;
   openModalForm({
     title: q ? 'Edit Soal' : 'Tambah Soal',
-    width: 780,
+    width: 820,
     html,
     onOpen: (popup) => {
-      const toggle = popup.querySelector('#f-opt_e_enable');
-      const eRow = popup.querySelector('.q-opt-row[data-label="E"]');
-      if (toggle && eRow) {
-        toggle.addEventListener('change', () => {
-          eRow.style.display = toggle.checked ? 'flex' : 'none';
-          if (!toggle.checked) {
-            const inp = eRow.querySelector('.opt-text');
-            if (inp) inp.value = '';
-            const r = eRow.querySelector('input[type="radio"]');
-            if (r && r.checked) {
-              const a = popup.querySelector('input[name="correct"][value="A"]');
-              if (a) a.checked = true;
-            }
-          }
-        });
+      popup.__pgData = {
+        options: labels.map(l => {
+          const o = optMap[l];
+          return { label: l, text: o ? (o.text || '') : '', image: o ? (o.image || '') : '', correct: correctSet.has(l) };
+        }),
+        hasE: hasE
+      };
+      popup.__tfData = initialTfRows(Object.assign({}, v, { answer_key: type === 'TRUE_FALSE' ? v.answer_key : (q ? v.answer_key : '') }));
+      bindImageFields(popup);
+      const typeSel = popup.querySelector('#f-question_type');
+      popup.__renderedType = null;
+      renderQuestionAnswerArea(popup);
+      if (typeSel) {
+        typeSel.addEventListener('change', () => { renderQuestionAnswerArea(popup); });
       }
     },
     onSubmit: async (popup) => {
-      const form = popup.querySelector('#modal-form');
-      const f = readForm(form);
-      if (!f.question_text) throw new Error('Teks soal wajib diisi.');
-      const options = [];
-      for (const l of labels) {
-        const row = popup.querySelector(`.q-opt-row[data-label="${l}"]`);
-        const inp = row ? row.querySelector('.opt-text') : null;
-        const txt = inp ? inp.value.trim() : '';
-        const isCorrect = f.correct === l;
-        if (txt !== '' || isCorrect) options.push({ label: l, text: txt, is_correct: isCorrect });
-      }
-      if (options.length < 2) throw new Error('Minimal 2 opsi jawaban diperlukan.');
-      if (options.length > 5) throw new Error('Maksimal 5 opsi jawaban.');
-      if (!options.some(o => o.is_correct)) throw new Error('Tandai satu opsi sebagai jawaban benar.');
-      const bad = options.find(o => !o.text);
-      if (bad) throw new Error(`Teks opsi ${bad.label} tidak boleh kosong.`);
-      const res = await api('saveQuestion', {
-        bank_id: bankId, question_id: questionId || '', question_text: f.question_text,
-        score: f.score === '' ? 1 : Number(f.score), indicator: f.indicator || '', competency: f.competency || '',
-        category: f.category || '', stimulus: f.stimulus || '', options: options
-      });
+      const payload = collectQuestionForm(popup, bankId, questionId);
+      const res = await api('saveQuestion', payload);
       notify(res.message || 'Soal berhasil disimpan.');
       return true;
     },
@@ -3061,20 +3486,28 @@ async function deleteQuestionAction(questionId) {
 }
 
 /* ================= ADMIN PUSAT: TEMPLATE & UNGGAH SOAL (CSV) ================= */
-const QUESTION_TEMPLATE_HEADERS = ['teks_soal', 'stimulus', 'skor', 'kategori', 'indikator', 'kompetensi', 'pilihan_a', 'pilihan_b', 'pilihan_c', 'pilihan_d', 'pilihan_e', 'kunci'];
+const QUESTION_TEMPLATE_HEADERS = ['tipe_soal', 'teks_soal', 'stimulus', 'skor', 'kategori', 'indikator', 'kompetensi', 'gambar_soal', 'gambar_stimulus', 'pilihan_a', 'gambar_a', 'pilihan_b', 'gambar_b', 'pilihan_c', 'gambar_c', 'pilihan_d', 'gambar_d', 'pilihan_e', 'gambar_e', 'kunci'];
 const QUESTION_IMPORT_FIELDS = {
+  question_type: ['tipe_soal', 'tipe', 'jenis_soal', 'jenis', 'question_type', 'type', 'model_soal'],
   question_text: ['question_text', 'teks_soal', 'soal', 'pertanyaan', 'question'],
   stimulus: ['stimulus', 'bacaan', 'teks_bacaan', 'wacana'],
   score: ['score', 'skor', 'poin', 'bobot'],
   category: ['category', 'kategori'],
   indicator: ['indicator', 'indikator'],
   competency: ['competency', 'kompetensi', 'materi'],
-  answer_key: ['answer_key', 'kunci', 'kunci_jawaban', 'jawaban', 'jawaban_benar'],
-  option_a: ['option_a', 'pilihan_a', 'opsi_a', 'a'],
-  option_b: ['option_b', 'pilihan_b', 'opsi_b', 'b'],
-  option_c: ['option_c', 'pilihan_c', 'opsi_c', 'c'],
-  option_d: ['option_d', 'pilihan_d', 'opsi_d', 'd'],
-  option_e: ['option_e', 'pilihan_e', 'opsi_e', 'e']
+  question_image: ['gambar_soal', 'gambar', 'gambar_pertanyaan', 'question_image', 'image_soal'],
+  stimulus_image: ['gambar_stimulus', 'gambar_bacaan', 'stimulus_image'],
+  answer_key: ['answer_key', 'kunci', 'kunci_jawaban', 'kunci_benar_salah', 'kunci_bs', 'jawaban', 'jawaban_benar'],
+  option_a: ['option_a', 'pilihan_a', 'opsi_a', 'pernyataan_a', 'a'],
+  option_b: ['option_b', 'pilihan_b', 'opsi_b', 'pernyataan_b', 'b'],
+  option_c: ['option_c', 'pilihan_c', 'opsi_c', 'pernyataan_c', 'c'],
+  option_d: ['option_d', 'pilihan_d', 'opsi_d', 'pernyataan_d', 'd'],
+  option_e: ['option_e', 'pilihan_e', 'opsi_e', 'pernyataan_e', 'e'],
+  image_a: ['gambar_a', 'gambar_pilihan_a', 'gambar_opsi_a', 'image_a'],
+  image_b: ['gambar_b', 'gambar_pilihan_b', 'gambar_opsi_b', 'image_b'],
+  image_c: ['gambar_c', 'gambar_pilihan_c', 'gambar_opsi_c', 'image_c'],
+  image_d: ['gambar_d', 'gambar_pilihan_d', 'gambar_opsi_d', 'image_d'],
+  image_e: ['gambar_e', 'gambar_pilihan_e', 'gambar_opsi_e', 'image_e']
 };
 
 function csvSemiCell(v) {
@@ -3083,9 +3516,14 @@ function csvSemiCell(v) {
 }
 
 function downloadQuestionTemplate() {
+  // Urutan kolom mengikuti QUESTION_TEMPLATE_HEADERS (20 kolom):
+  // tipe, teks, stimulus, skor, kategori, indikator, kompetensi, gambar_soal, gambar_stimulus,
+  // pilihan_a, gambar_a, pilihan_b, gambar_b, pilihan_c, gambar_c, pilihan_d, gambar_d, pilihan_e, gambar_e, kunci
   const rows = [
-    ['Hasil dari 12 + 15 adalah ...', '', 1, 'L1', 'Penjumlahan bilangan cacah', 'Bilangan', '26', '27', '28', '29', '', 'B'],
-    ['Bacalah teks berikut! Air adalah sumber kehidupan bagi seluruh makhluk hidup. Apa ide pokok teks tersebut?', 'Air adalah sumber kehidupan bagi seluruh makhluk hidup. Manusia, hewan, dan tumbuhan membutuhkan air untuk bertahan hidup.', 2, 'L2', 'Menentukan ide pokok paragraf', 'Membaca', 'Air adalah sumber kehidupan', 'Air hanya dibutuhkan manusia', 'Tumbuhan tidak membutuhkan air', '', '', 'A']
+    ['PG', 'Hasil dari 12 + 15 adalah ...', '', 1, 'L1', 'Penjumlahan bilangan cacah', 'Bilangan', '', '', '26', '', '27', '', '28', '', '29', '', '', '', 'B'],
+    ['PGK', 'Pilihlah pernyataan yang benar tentang bilangan prima.', '', 2, 'L2', 'Mengidentifikasi bilangan prima', 'Bilangan', '', '', '2 adalah bilangan prima', '', '3 adalah bilangan prima', '', '4 adalah bilangan prima', '', '9 adalah bilangan prima', '', '', '', 'A, B'],
+    ['BENAR_SALAH', 'Tentukan apakah setiap pernyataan berikut benar atau salah.', '', 1, 'L1', 'Menilai pernyataan IPA', 'Sains', '', '', 'Air mendidih pada suhu 100°C di permukaan laut', '', 'Es batu lebih berat daripada air', '', 'Cahaya merambat lebih cepat daripada suara', '', '', '', '', '', 'BENAR, SALAH, BENAR'],
+    ['PG', 'Perhatikan gambar berikut! Bangun datar pada gambar adalah ...', '', 2, 'L2', 'Mengenali bangun datar', 'Geometri', 'https://upload.wikimedia.org/wikipedia/commons/thumb/3/3d/Square_-_black_simple.svg/240px-Square_-_black_simple.svg.png', '', 'Segitiga', '', 'Persegi', '', 'Lingkaran', '', '', '', '', '', 'B']
   ];
   const lines = [QUESTION_TEMPLATE_HEADERS.map(csvSemiCell).join(';')];
   rows.forEach(r => lines.push(r.map(csvSemiCell).join(';')));
@@ -3162,18 +3600,61 @@ function parseQuestionCsv(input) {
     const raw = table[r];
     const line = r + 1;
     const get = (field) => idx[field] === undefined ? '' : String(raw[idx[field]] ?? '').trim();
-    const questionText = get('question_text');
-    if (!questionText) { errors.push(`Baris ${line}: teks soal kosong.`); continue; }
     const rowErrors = [];
-    const answer = get('answer_key').toUpperCase().replace(/^([A-E])[.)\s]*$/, '$1');
-    const options = [];
-    labels.forEach(l => {
-      const t = get('option_' + l.toLowerCase());
-      if (t !== '') options.push({ label: l, text: t });
+    const qType = normalizeQuestionType(get('question_type'));
+    if (!['MULTIPLE_CHOICE', 'MULTIPLE_ANSWER', 'TRUE_FALSE'].includes(qType)) {
+      errors.push(`Baris ${line}: tipe soal "${get('question_type')}" tidak dikenali. Gunakan PG, PGK, atau BENAR_SALAH.`);
+      continue;
+    }
+    const questionText = get('question_text');
+    const questionImage = get('question_image');
+    const stimulusImage = get('stimulus_image');
+    if (!questionText && !questionImage) { errors.push(`Baris ${line}: teks soal dan gambar soal kosong (minimal isi salah satu).`); continue; }
+    if (questionImage && !isValidImageRef(questionImage)) rowErrors.push('gambar_soal harus berupa URL http(s) atau data URL gambar.');
+    if (stimulusImage && !isValidImageRef(stimulusImage)) rowErrors.push('gambar_stimulus harus berupa URL http(s) atau data URL gambar.');
+    const optionData = labels.map(l => ({
+      label: l,
+      text: get('option_' + l.toLowerCase()),
+      image: get('image_' + l.toLowerCase())
+    }));
+    optionData.forEach(o => {
+      if (o.image && !isValidImageRef(o.image)) rowErrors.push(`gambar_${o.label.toLowerCase()} harus berupa URL http(s) atau data URL gambar.`);
     });
-    if (options.length < 2) rowErrors.push('minimal 2 pilihan terisi (pilihan_a dan pilihan_b).');
-    if (!/^[A-E]$/.test(answer)) rowErrors.push('kunci jawaban harus salah satu dari A, B, C, D, atau E.');
-    else if (!options.some(o => o.label === answer)) rowErrors.push(`pilihan_${answer.toLowerCase()} kosong padahal kunci jawaban ${answer}.`);
+    let options = [];
+    if (qType === 'TRUE_FALSE') {
+      const statements = optionData.filter(o => o.text !== '' || o.image !== '');
+      const rawKey = get('answer_key');
+      const keyTokens = rawKey.toUpperCase().split(/[\s,;|+]+/).filter(Boolean).map(tok => {
+        if (/^(BENAR|B|TRUE|T|1)$/.test(tok)) return 'BENAR';
+        if (/^(SALAH|S|FALSE|F|0)$/.test(tok)) return 'SALAH';
+        return tok;
+      });
+      if (!statements.length) rowErrors.push('pernyataan Benar/Salah kosong (isikan teks pernyataan pada pilihan_a, pilihan_b, ... maksimal 5 pernyataan di CSV).');
+      else if (statements.length > 5) rowErrors.push('maksimal 5 pernyataan Benar/Salah pada file CSV.');
+      if (keyTokens.some(t => t !== 'BENAR' && t !== 'SALAH')) rowErrors.push('kunci Benar/Salah harus berisi BENAR atau SALAH untuk tiap pernyataan (contoh: BENAR, SALAH, BENAR).');
+      else if (statements.length && keyTokens.length !== statements.length) rowErrors.push(`jumlah kunci (${keyTokens.length}) harus sama dengan jumlah pernyataan (${statements.length}).`);
+      options = statements.map((s, i) => ({ label: String(i + 1), text: s.text, image: s.image, is_correct: keyTokens[i] === 'BENAR' }));
+    } else {
+      options = optionData.filter(o => o.text !== '' || o.image !== '').map(o => ({ label: o.label, text: o.text, image: o.image, is_correct: false }));
+      if (options.length < 2) rowErrors.push('minimal 2 pilihan terisi (pilihan_a dan pilihan_b).');
+      if (options.length > 5) rowErrors.push('maksimal 5 pilihan jawaban.');
+      const rawKey = get('answer_key').toUpperCase();
+      if (qType === 'MULTIPLE_ANSWER') {
+        const keys = Array.from(new Set(rawKey.split(/[\s,;|+]+/).filter(Boolean).map(x => x.replace(/^([A-E])[.)]*$/, '$1')))).sort();
+        if (!keys.length) rowErrors.push('kunci PGK wajib diisi (contoh: A, C).');
+        else if (keys.some(k => !/^[A-E]$/.test(k))) rowErrors.push('kunci PGK hanya boleh berisi huruf A sampai E yang dipisah koma (contoh: A, C).');
+        else if (keys.length < 2) rowErrors.push('kunci PGK minimal 2 huruf (contoh: A, C).');
+        else keys.forEach(k => {
+          if (!options.some(o => o.label === k)) rowErrors.push(`pilihan_${k.toLowerCase()} kosong padahal kunci jawaban mencantumkan ${k}.`);
+        });
+        options.forEach(o => { o.is_correct = keys.includes(o.label); });
+      } else {
+        const answer = rawKey.trim().replace(/^([A-E])[.)\s]*$/, '$1');
+        if (!/^[A-E]$/.test(answer)) rowErrors.push('kunci jawaban harus salah satu dari A, B, C, D, atau E.');
+        else if (!options.some(o => o.label === answer)) rowErrors.push(`pilihan_${answer.toLowerCase()} kosong padahal kunci jawaban ${answer}.`);
+        options.forEach(o => { o.is_correct = o.label === answer; });
+      }
+    }
     const rawScore = get('score');
     const score = rawScore === '' ? 1 : Number(rawScore.replace(',', '.'));
     if (!isFinite(score) || score <= 0) rowErrors.push('skor harus berupa angka lebih dari 0.');
@@ -3181,9 +3662,10 @@ function parseQuestionCsv(input) {
     rows.push({
       line: line,
       data: {
-        question_text: questionText, stimulus: get('stimulus'), score: score, indicator: get('indicator'),
+        question_type: qType, question_text: questionText, stimulus: get('stimulus'), score: score, indicator: get('indicator'),
         competency: get('competency'), category: get('category'),
-        options: options.map(o => ({ label: o.label, text: o.text, is_correct: o.label === answer }))
+        question_image: questionImage, stimulus_image: stimulusImage,
+        options: options
       }
     });
   }
@@ -3211,14 +3693,20 @@ function renderImportPreview(parsed) {
     </div>
     <div class="table-responsive" style="max-height:220px; overflow:auto; border:1px solid var(--border); border-radius:10px;">
       <table class="data-table">
-        <thead><tr><th>Baris</th><th>Teks Soal</th><th>Pilihan</th><th>Kunci</th><th>Skor</th></tr></thead>
+        <thead><tr><th>Baris</th><th>Tipe</th><th>Teks Soal</th><th>Pilihan / Pernyataan</th><th>Kunci</th><th>Skor</th></tr></thead>
         <tbody>${parsed.rows.slice(0, 10).map(r => {
-          const t = String(r.data.question_text);
+          const t = String(r.data.question_text || '');
+          const type = normalizeQuestionType(r.data.question_type);
+          let keyText = '';
+          if (type === 'TRUE_FALSE') keyText = (r.data.options || []).map((o, i) => `${i + 1}: ${o.is_correct ? 'B' : 'S'}`).join(', ');
+          else keyText = (r.data.options || []).filter(o => o.is_correct).map(o => o.label).join(', ');
+          const hasImg = r.data.question_image || r.data.stimulus_image || (r.data.options || []).some(o => o.image);
           return `<tr>
             <td>${r.line}</td>
-            <td style="text-align:left; min-width:220px;">${esc(t.length > 120 ? t.slice(0, 120) + '…' : t)}</td>
-            <td>${r.data.options.map(o => esc(o.label)).join(', ')}</td>
-            <td>${badge(esc((r.data.options.find(o => o.is_correct) || {}).label || '-'), 'green')}</td>
+            <td>${questionTypeBadge(type)}</td>
+            <td style="text-align:left; min-width:200px;">${esc((t || '(soal bergambar)').length > 110 ? (t || '(soal bergambar)').slice(0, 110) + '…' : (t || '(soal bergambar)'))}${hasImg ? ' <i class="fa-solid fa-image" title="Memiliki gambar"></i>' : ''}</td>
+            <td>${(r.data.options || []).map(o => esc(o.label)).join(', ')}</td>
+            <td>${badge(esc(keyText || '-'), 'green')}</td>
             <td>${esc(r.data.score)}</td>
           </tr>`;
         }).join('')}</tbody>
@@ -3251,7 +3739,7 @@ async function openQuestionImportModal(preselectedBankId) {
     <div class="upload-zone" id="question-import-zone">
       <i class="fa-solid fa-cloud-arrow-up" style="font-size:30px; color:var(--primary);"></i>
       <strong style="display:block; margin:6px 0 2px; font-size:13.5px; color:var(--text-main);">Pilih atau seret file CSV berisi soal ke area ini</strong>
-      <span style="font-size:12px; color:var(--text-muted);">Format .csv dengan pemisah koma, titik koma, atau tab • Maksimal 500 soal • Kolom wajib: teks_soal, pilihan_a, pilihan_b, kunci</span>
+      <span style="font-size:12px; color:var(--text-muted);">Format .csv dengan pemisah koma, titik koma, atau tab • Maksimal 500 soal • Kolom wajib: teks_soal, pilihan_a, pilihan_b, kunci • Kolom opsional: tipe_soal (PG / PGK / BENAR_SALAH), gambar_soal, gambar_stimulus, gambar_a..gambar_e</span>
       <div style="margin-top:10px;">
         <button type="button" class="btn btn-outline btn-sm" onclick="document.getElementById('question-import-file').click()"><i class="fa-solid fa-folder-open"></i> Pilih File</button>
         <input type="file" id="question-import-file" accept=".csv,text/csv,text/plain" style="display:none;">
@@ -3260,7 +3748,7 @@ async function openQuestionImportModal(preselectedBankId) {
     </div>
     <div style="margin-top:10px; display:flex; flex-wrap:wrap; gap:8px; align-items:center;">
       <button type="button" class="btn btn-outline btn-sm" onclick="downloadQuestionTemplate()"><i class="fa-solid fa-file-arrow-down"></i> Unduh Template Soal</button>
-      <span class="cell-sub" style="margin:0;">Belum punya file? Unduh template, isi di Excel sesuai kolom, lalu unggah di sini. Kunci jawaban diisi huruf A–E.</span>
+      <span class="cell-sub" style="margin:0;">Belum punya file? Unduh template, isi di Excel sesuai kolom, lalu unggah di sini. PG: kunci huruf A–E • PGK: kunci beberapa huruf (A, C) • Benar/Salah: pernyataan di pilihan_a..e, kunci BENAR, SALAH, ... • Gambar: isi URL http(s) atau data URL.</span>
     </div>
     <div id="question-import-preview" style="margin-top:12px;"></div>
   </form>${modalFooter('Unggah Soal', 'fa-cloud-arrow-up', 'btn-primary')}`;
@@ -3797,6 +4285,22 @@ function exportResultsCsv() {
   notify('Laporan hasil berhasil diekspor.');
 }
 
+function formatResultAnswer(v, type) {
+  const raw = String(v ?? '').trim();
+  if (!raw) return '';
+  const t = normalizeQuestionType(type);
+  if (t === 'TRUE_FALSE') {
+    return raw.split(/[,;|]+/).map(pair => {
+      const p = pair.split(':');
+      if (p.length < 2) return pair;
+      const val = /^(BENAR|B|TRUE|T|1)$/.test(p[1].toUpperCase()) ? 'Benar' : 'Salah';
+      return `${p[0]}: ${val}`;
+    }).join(', ');
+  }
+  if (t === 'MULTIPLE_ANSWER') return raw.split(/[\s,;|]+/).filter(Boolean).join(', ');
+  return raw;
+}
+
 async function viewResultDetail(resultId) {
   try {
     Swal.fire({ title: 'Memuat Detail...', allowOutsideClick: false, didOpen: () => { Swal.showLoading(); } });
@@ -3807,12 +4311,16 @@ async function viewResultDetail(resultId) {
     const answerRows = answers.length
       ? answers.map(a => {
           const correct = a.is_correct === true || isPassedVal(a.is_correct);
-          const ans = a.student_answer ? `<strong>${esc(a.student_answer)}</strong>` : '<span style="color:#94a3b8;">—</span>';
+          const qType = normalizeQuestionType(a.question_type);
+          const ansText = formatResultAnswer(a.student_answer, qType);
+          const keyText = formatResultAnswer(a.correct_answer, qType);
+          const ans = ansText ? `<strong>${esc(ansText)}</strong>` : '<span style="color:#94a3b8;">—</span>';
+          const typeTag = a.question_type ? ` ${questionTypeBadge(qType)}` : '';
           return `<tr>
             <td>${esc(a.order_number)}</td>
-            <td style="text-align:left; min-width:220px;">${esc(String(a.question_text || '-').slice(0, 220))}</td>
+            <td style="text-align:left; min-width:220px;">${esc(String(a.question_text || '-').slice(0, 220))}${typeTag}</td>
             <td>${ans}</td>
-            <td><strong>${esc(a.correct_answer || '-')}</strong></td>
+            <td><strong>${esc(keyText || '-')}</strong></td>
             <td>${correct ? badge('Benar', 'green') : (a.answered ? badge('Salah', 'red') : badge('Kosong', 'gray'))}</td>
             <td>${esc(a.score ?? 0)} / ${esc(a.max_score ?? 1)}</td>
           </tr>`;
@@ -5090,32 +5598,117 @@ function currentExamQuestion() {
   return list[state.currentQuestionIndex] || null;
 }
 
+function answerSetOf(v) {
+  if (Array.isArray(v)) return v.map(x => String(x || '').toUpperCase()).filter(Boolean);
+  return String(v ?? '').toUpperCase().split(/[\s,;|]+/).filter(Boolean);
+}
+
+function statementMapOf(v) {
+  const map = {};
+  if (v && typeof v === 'object' && !Array.isArray(v)) {
+    Object.keys(v).forEach(k => {
+      const val = String(v[k] || '').toUpperCase();
+      if (/^(BENAR|B|TRUE|T|1)$/.test(val)) map[String(k)] = 'BENAR';
+      else if (/^(SALAH|S|FALSE|F|0)$/.test(val)) map[String(k)] = 'SALAH';
+    });
+    return map;
+  }
+  String(v ?? '').toUpperCase().split(/[,;|]+/).forEach(pair => {
+    const p = pair.split(':');
+    if (p[0] && p[1]) {
+      const val = p[1].trim();
+      map[p[0].trim()] = /^(BENAR|B|TRUE|T|1)$/.test(val) ? 'BENAR' : 'SALAH';
+    }
+  });
+  return map;
+}
+
+function examImageHtml(url, cls, alt) {
+  const s = String(url || '').trim();
+  if (!s) return '';
+  return `<img class="${cls}" src="${esc(s)}" alt="${esc(alt || 'Gambar soal')}" style="max-width:100%; max-height:280px; display:block; margin:8px 0; border-radius:10px; border:1px solid var(--border); object-fit:contain; background:#fff;">`;
+}
+
+function renderQuestionContent(q) {
+  const content = document.getElementById('q-content');
+  if (!content) return;
+  const type = normalizeQuestionType(q.question_type);
+  const parts = [];
+  const stimText = q.stimulus ? `<div class="q-stimulus-box">${esc(q.stimulus)}</div>` : '';
+  const stimImg = examImageHtml(q.stimulus_image, 'q-image q-stimulus-image', 'Gambar stimulus');
+  if (stimText || stimImg) parts.push(`<div class="q-stimulus-wrap">${stimText}${stimImg}</div>`);
+  const qImg = examImageHtml(q.question_image, 'q-image q-question-image', 'Gambar soal');
+  const qText = q.question_text ? `<div>${esc(q.question_text)}</div>` : '';
+  parts.push(`<div class="q-question-wrap">${qText}${qImg}</div>`);
+  if (type === 'MULTIPLE_ANSWER') parts.push(`<div class="q-hint" style="font-size:12.5px; color:#b45309; margin-top:10px; font-weight:600;"><i class="fa-solid fa-circle-info"></i> Pilih lebih dari satu jawaban yang benar.</div>`);
+  content.innerHTML = parts.join('');
+}
+
+function renderQuestionOptions(q) {
+  const optsEl = document.getElementById('q-options');
+  if (!optsEl) return;
+  const type = normalizeQuestionType(q.question_type);
+  const opts = Array.isArray(q.options) ? q.options : [];
+  const qid = q.question_id;
+  if (type === 'TRUE_FALSE') {
+    const map = statementMapOf(state.answers[qid]);
+    optsEl.innerHTML = `<div class="bs-table">${opts.map((o, i) => {
+      const num = String(i + 1);
+      const val = map[num] || '';
+      const img = examImageHtml(o.image, 'q-image q-option-image', 'Gambar pernyataan ' + num);
+      return `<div class="bs-item" data-num="${esc(num)}">
+        <div class="bs-statement">
+          <span class="option-letter">${esc(num)}.</span>
+          <div class="bs-statement-body"><span>${esc(o.text || '')}</span>${img}</div>
+        </div>
+        <div class="bs-choice">
+          <label class="bs-opt ${val === 'BENAR' ? 'selected benar' : ''}" data-val="BENAR">
+            <input type="radio" name="bs-${esc(qid)}-${esc(num)}" value="BENAR" ${val === 'BENAR' ? 'checked' : ''} onchange="selectStatementAnswer('${esc(num)}', 'BENAR')"> BENAR
+          </label>
+          <label class="bs-opt ${val === 'SALAH' ? 'selected salah' : ''}" data-val="SALAH">
+            <input type="radio" name="bs-${esc(qid)}-${esc(num)}" value="SALAH" ${val === 'SALAH' ? 'checked' : ''} onchange="selectStatementAnswer('${esc(num)}', 'SALAH')"> SALAH
+          </label>
+        </div>
+      </div>`;
+    }).join('')}</div>`;
+    return;
+  }
+  if (type === 'MULTIPLE_ANSWER') {
+    const chosen = new Set(answerSetOf(state.answers[qid]));
+    optsEl.innerHTML = opts.map(o => {
+      const label = String(o.label || '').toUpperCase();
+      const on = chosen.has(label);
+      const img = examImageHtml(o.image, 'q-image q-option-image', 'Gambar pilihan ' + label);
+      return `<label class="option-choice-card ${on ? 'selected' : ''}" data-label="${esc(label)}">
+        <input type="checkbox" name="exam-option" value="${esc(label)}" ${on ? 'checked' : ''} onchange="toggleMultiAnswer('${esc(label)}')">
+        <span class="option-letter">${esc(label)}.</span>
+        <span class="option-body"><span class="option-text">${esc(o.text || '')}</span>${img}</span>
+      </label>`;
+    }).join('');
+    return;
+  }
+  const chosen = String(state.answers[qid] || '').toUpperCase();
+  optsEl.innerHTML = opts.map(o => {
+    const label = String(o.label || '').toUpperCase();
+    const on = chosen === label;
+    const img = examImageHtml(o.image, 'q-image q-option-image', 'Gambar pilihan ' + label);
+    return `<label class="option-choice-card ${on ? 'selected' : ''}" data-label="${esc(label)}">
+      <input type="radio" name="exam-option" value="${esc(label)}" ${on ? 'checked' : ''} onchange="selectAnswer('${esc(label)}')">
+      <span class="option-letter">${esc(label)}.</span>
+      <span class="option-body"><span class="option-text">${esc(o.text || '')}</span>${img}</span>
+    </label>`;
+  }).join('');
+}
+
 function renderQuestion() {
   const q = currentExamQuestion();
   if (!q) return;
   const numEl = document.getElementById('q-number');
   if (numEl) numEl.innerText = String(state.currentQuestionIndex + 1);
   const typeEl = document.getElementById('q-type');
-  if (typeEl) typeEl.innerText = 'Pilihan Ganda';
-  const content = document.getElementById('q-content');
-  if (content) {
-    const stim = q.stimulus ? `<div class="q-stimulus-box">${esc(q.stimulus)}</div>` : '';
-    content.innerHTML = `${stim}<div>${esc(q.question_text || '')}</div>`;
-  }
-  const optsEl = document.getElementById('q-options');
-  if (optsEl) {
-    const chosen = String(state.answers[q.question_id] || '').toUpperCase();
-    const opts = Array.isArray(q.options) ? q.options : [];
-    optsEl.innerHTML = opts.map(o => {
-      const label = String(o.label || '').toUpperCase();
-      const on = chosen === label;
-      return `<label class="option-choice-card ${on ? 'selected' : ''}" data-label="${esc(label)}">
-        <input type="radio" name="exam-option" value="${esc(label)}" ${on ? 'checked' : ''} onchange="selectAnswer('${esc(label)}')">
-        <span class="option-letter">${esc(label)}.</span>
-        <span class="option-text">${esc(o.text || '')}</span>
-      </label>`;
-    }).join('');
-  }
+  if (typeEl) typeEl.innerText = questionTypeLabel(q.question_type);
+  renderQuestionContent(q);
+  renderQuestionOptions(q);
   renderQuestionPalette();
 }
 
@@ -5170,19 +5763,80 @@ function selectAnswer(label) {
   const q = currentExamQuestion();
   if (!q || !state.examActive || state.examSubmitting) return;
   const qid = q.question_id;
-  if (String(state.answers[qid] || '').toUpperCase() === String(label).toUpperCase()) return;
-  state.answers[qid] = label;
+  const key = String(label || '').toUpperCase();
+  if (String(state.answers[qid] || '').toUpperCase() === key) return;
+  state.answers[qid] = key;
   const optsEl = document.getElementById('q-options');
   if (optsEl) {
     optsEl.querySelectorAll('.option-choice-card').forEach(card => {
-      const on = card.getAttribute('data-label') === label;
+      const on = card.getAttribute('data-label') === key;
       card.classList.toggle('selected', on);
       const radio = card.querySelector('input[type="radio"]');
       if (radio) radio.checked = on;
     });
   }
   renderQuestionPalette();
-  queueAnswerSave(qid, label);
+  queueAnswerSave(qid, key);
+}
+
+function toggleMultiAnswer(label) {
+  const q = currentExamQuestion();
+  if (!q || !state.examActive || state.examSubmitting) return;
+  const qid = q.question_id;
+  const key = String(label || '').toUpperCase();
+  const set = new Set(answerSetOf(state.answers[qid]));
+  if (set.has(key)) set.delete(key); else set.add(key);
+  const arr = Array.from(set).sort();
+  const val = arr.join(',');
+  state.answers[qid] = val;
+  const optsEl = document.getElementById('q-options');
+  if (optsEl) {
+    optsEl.querySelectorAll('.option-choice-card').forEach(card => {
+      const on = set.has(card.getAttribute('data-label'));
+      card.classList.toggle('selected', on);
+      const chk = card.querySelector('input[type="checkbox"]');
+      if (chk) chk.checked = on;
+    });
+  }
+  renderQuestionPalette();
+  queueAnswerSave(qid, val);
+}
+
+function selectStatementAnswer(num, val) {
+  const q = currentExamQuestion();
+  if (!q || !state.examActive || state.examSubmitting) return;
+  const qid = q.question_id;
+  const key = String(num);
+  const norm = String(val).toUpperCase() === 'SALAH' ? 'SALAH' : 'BENAR';
+  const map = statementMapOf(state.answers[qid]);
+  if (map[key] === norm) return;
+  map[key] = norm;
+  const total = Array.isArray(q.options) ? q.options.length : 0;
+  const parts = [];
+  for (let i = 1; i <= total; i++) {
+    const n = String(i);
+    if (map[n]) parts.push(n + ':' + map[n]);
+  }
+  const answer = parts.join(',');
+  state.answers[qid] = answer;
+  const optsEl = document.getElementById('q-options');
+  if (optsEl) {
+    optsEl.querySelectorAll('.bs-item').forEach(item => {
+      const n = item.getAttribute('data-num');
+      const cur = map[n] || '';
+      item.querySelectorAll('.bs-opt').forEach(lbl => {
+        const v = lbl.getAttribute('data-val');
+        const on = v === cur;
+        lbl.classList.toggle('selected', on);
+        lbl.classList.toggle('benar', on && v === 'BENAR');
+        lbl.classList.toggle('salah', on && v === 'SALAH');
+        const radio = lbl.querySelector('input[type="radio"]');
+        if (radio) radio.checked = on;
+      });
+    });
+  }
+  renderQuestionPalette();
+  queueAnswerSave(qid, answer);
 }
 
 function queueAnswerSave(qid, label) {
