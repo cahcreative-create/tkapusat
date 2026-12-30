@@ -1259,6 +1259,8 @@
   .id-card-body td { padding: 3px 0; font-size: 12px; vertical-align: top; border: none; }
   .id-card-body td:first-child { width: 52px; color: var(--text-muted); }
   .id-card-foot { margin-top: 10px; padding-top: 8px; border-top: 1px dashed var(--border); font-size: 11px; color: var(--text-muted); }
+  .upload-zone { border: 2px dashed #cbd5e1; border-radius: 12px; padding: 18px 14px; text-align: center; background: #f8fafc; transition: border-color 0.15s ease, background 0.15s ease; }
+  .upload-zone.dragover { border-color: var(--primary); background: var(--primary-light); }
 
   @media print {
     .sidebar, .topbar, .sidebar-backdrop, .no-print { display: none !important; }
@@ -2828,8 +2830,10 @@ async function pageBanks() {
     ${fg('Cari Bank Soal', `<input type="text" class="form-control" id="banks-search" placeholder="Judul bank, mapel, guru, atau sekolah..." oninput="filterBanks(this.value)">`)}
     <button type="button" class="btn btn-outline" onclick="refreshCurrentTab()"><i class="fa-solid fa-rotate"></i> Segarkan</button>`);
   return `
-  ${pageHeader('Bank Soal Pusat', 'Kelola bank soal per mata pelajaran, lalu susun soal ujian dari bank soal.',
-    `<button class="btn btn-primary" onclick="openBankForm()"><i class="fa-solid fa-plus"></i> Tambah Bank Soal</button>`)}
+  ${pageHeader('Bank Soal Pusat', 'Kelola bank soal per mata pelajaran, lalu susun soal ujian dari bank soal. Gunakan template untuk mengunggah soal sekaligus.',
+    `<button class="btn btn-outline" onclick="downloadQuestionTemplate()"><i class="fa-solid fa-file-arrow-down"></i> Template Soal</button>
+     <button class="btn btn-outline" onclick="openQuestionImportModal()"><i class="fa-solid fa-cloud-arrow-up"></i> Unggah Soal</button>
+     <button class="btn btn-primary" onclick="openBankForm()"><i class="fa-solid fa-plus"></i> Tambah Bank Soal</button>`)}
   <div class="stats-grid">
     ${statCard('Total Bank Soal', fmtNum(list.length), 'fa-folder-tree', 'blue', 'Terdaftar')}
     ${statCard('Bank Pusat', fmtNum(central), 'fa-building-columns', 'green', 'Berlaku nasional')}
@@ -2937,13 +2941,15 @@ async function pageQuestions() {
       esc(q.score),
       `<div class="actions-inline">
         <button class="btn btn-outline btn-sm" onclick="openQuestionForm('${esc(bankId)}', '${esc(q.question_id)}')"><i class="fa-solid fa-pen"></i> Edit</button>
-        <button class="btn btn-danger btn-sm" onclick="deleteQuestionAction('${esc(q.question_id)}')"><i class="fa-solid fa-trash"></i></button>
+        <button class="btn btn-danger btn-sm" onclick="deleteQuestionAction('${esc(q.question_id)}')"><i class="fa-solid fa-trash"></i> Hapus</button>
       </div>`
     ];
   });
   return `
   ${pageHeader(esc(bank.bank_title || 'Bank Soal'), `Mata pelajaran: <strong>${esc(bank.subject_name || '-')}</strong>${bank.school_name ? ' • ' + esc(bank.school_name) : ''} • Kelola soal dan kunci jawaban pada bank soal ini.`,
     `<button class="btn btn-outline" onclick="switchTab('banks')"><i class="fa-solid fa-arrow-left"></i> Kembali ke Bank Soal</button>
+     <button class="btn btn-outline" onclick="downloadQuestionTemplate()"><i class="fa-solid fa-file-arrow-down"></i> Template Soal</button>
+     <button class="btn btn-outline" onclick="openQuestionImportModal('${esc(bankId)}')"><i class="fa-solid fa-cloud-arrow-up"></i> Unggah Soal</button>
      <button class="btn btn-outline" onclick="refreshCurrentTab()"><i class="fa-solid fa-rotate"></i> Segarkan</button>
      <button class="btn btn-primary" onclick="openQuestionForm('${esc(bankId)}')"><i class="fa-solid fa-plus"></i> Tambah Soal</button>`)}
   <div class="stats-grid">
@@ -3052,6 +3058,287 @@ async function deleteQuestionAction(questionId) {
   } catch (err) {
     if (!err.silent) Swal.fire('Gagal Menghapus', err.message, 'error');
   }
+}
+
+/* ================= ADMIN PUSAT: TEMPLATE & UNGGAH SOAL (CSV) ================= */
+const QUESTION_TEMPLATE_HEADERS = ['teks_soal', 'stimulus', 'skor', 'kategori', 'indikator', 'kompetensi', 'pilihan_a', 'pilihan_b', 'pilihan_c', 'pilihan_d', 'pilihan_e', 'kunci'];
+const QUESTION_IMPORT_FIELDS = {
+  question_text: ['question_text', 'teks_soal', 'soal', 'pertanyaan', 'question'],
+  stimulus: ['stimulus', 'bacaan', 'teks_bacaan', 'wacana'],
+  score: ['score', 'skor', 'poin', 'bobot'],
+  category: ['category', 'kategori'],
+  indicator: ['indicator', 'indikator'],
+  competency: ['competency', 'kompetensi', 'materi'],
+  answer_key: ['answer_key', 'kunci', 'kunci_jawaban', 'jawaban', 'jawaban_benar'],
+  option_a: ['option_a', 'pilihan_a', 'opsi_a', 'a'],
+  option_b: ['option_b', 'pilihan_b', 'opsi_b', 'b'],
+  option_c: ['option_c', 'pilihan_c', 'opsi_c', 'c'],
+  option_d: ['option_d', 'pilihan_d', 'opsi_d', 'd'],
+  option_e: ['option_e', 'pilihan_e', 'opsi_e', 'e']
+};
+
+function csvSemiCell(v) {
+  const s = String(v ?? '');
+  return /[";\r\n]/.test(s) ? '"' + s.replace(/"/g, '""') + '"' : s;
+}
+
+function downloadQuestionTemplate() {
+  const rows = [
+    ['Hasil dari 12 + 15 adalah ...', '', 1, 'L1', 'Penjumlahan bilangan cacah', 'Bilangan', '26', '27', '28', '29', '', 'B'],
+    ['Bacalah teks berikut! Air adalah sumber kehidupan bagi seluruh makhluk hidup. Apa ide pokok teks tersebut?', 'Air adalah sumber kehidupan bagi seluruh makhluk hidup. Manusia, hewan, dan tumbuhan membutuhkan air untuk bertahan hidup.', 2, 'L2', 'Menentukan ide pokok paragraf', 'Membaca', 'Air adalah sumber kehidupan', 'Air hanya dibutuhkan manusia', 'Tumbuhan tidak membutuhkan air', '', '', 'A']
+  ];
+  const lines = [QUESTION_TEMPLATE_HEADERS.map(csvSemiCell).join(';')];
+  rows.forEach(r => lines.push(r.map(csvSemiCell).join(';')));
+  const content = '\ufeff' + lines.join('\r\n') + '\r\n';
+  const blob = new Blob([content], { type: 'text/csv;charset=utf-8;' });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = 'template-unggah-soal.csv';
+  document.body.appendChild(a);
+  a.click();
+  document.body.removeChild(a);
+  setTimeout(() => URL.revokeObjectURL(url), 1200);
+  notify('Template soal berhasil diunduh. Isi sesuai kolom lalu unggah kembali melalui tombol "Unggah Soal".');
+}
+
+function detectCsvDelimiter(text) {
+  const firstLine = String(text || '').replace(/^\uFEFF/, '').split(/\r?\n/).find(l => l.trim() !== '') || '';
+  const counts = { ';': 0, ',': 0, '\t': 0 };
+  let inQ = false;
+  for (let i = 0; i < firstLine.length; i++) {
+    const ch = firstLine[i];
+    if (ch === '"') {
+      if (inQ && firstLine[i + 1] === '"') i++;
+      else inQ = !inQ;
+    } else if (!inQ && Object.prototype.hasOwnProperty.call(counts, ch)) counts[ch]++;
+  }
+  let best = ',', bestN = -1;
+  Object.keys(counts).forEach(k => { if (counts[k] > bestN) { bestN = counts[k]; best = k; } });
+  return best;
+}
+
+function parseCsvText(input) {
+  const text = String(input || '').replace(/^\uFEFF/, '');
+  const delim = detectCsvDelimiter(text);
+  const rows = [];
+  let row = [], cell = '', inQ = false;
+  for (let i = 0; i < text.length; i++) {
+    const ch = text[i];
+    if (inQ) {
+      if (ch === '"') {
+        if (text[i + 1] === '"') { cell += '"'; i++; }
+        else inQ = false;
+      } else cell += ch;
+    } else if (ch === '"') {
+      inQ = true;
+    } else if (ch === delim) {
+      row.push(cell); cell = '';
+    } else if (ch === '\r' || ch === '\n') {
+      if (ch === '\r' && text[i + 1] === '\n') i++;
+      row.push(cell); cell = '';
+      rows.push(row); row = [];
+    } else cell += ch;
+  }
+  if (cell !== '' || row.length) { row.push(cell); rows.push(row); }
+  return rows.filter(r => r.some(c => String(c || '').trim() !== ''));
+}
+
+function parseQuestionCsv(input) {
+  const table = parseCsvText(input);
+  if (!table.length) return { rows: [], errors: ['File kosong atau tidak dapat dibaca.'], total: 0 };
+  const headers = table[0].map(h => String(h || '').toLowerCase().trim().replace(/[\s-]+/g, '_'));
+  const idx = {};
+  Object.keys(QUESTION_IMPORT_FIELDS).forEach(field => {
+    const i = headers.findIndex(h => QUESTION_IMPORT_FIELDS[field].includes(h));
+    if (i >= 0) idx[field] = i;
+  });
+  if (idx.question_text === undefined || idx.option_a === undefined || idx.option_b === undefined) {
+    return { rows: [], errors: ['Kolom wajib tidak ditemukan (teks_soal, pilihan_a, pilihan_b). Gunakan template soal yang disediakan.'], total: 0 };
+  }
+  const rows = [], errors = [];
+  const labels = ['A', 'B', 'C', 'D', 'E'];
+  for (let r = 1; r < table.length; r++) {
+    const raw = table[r];
+    const line = r + 1;
+    const get = (field) => idx[field] === undefined ? '' : String(raw[idx[field]] ?? '').trim();
+    const questionText = get('question_text');
+    if (!questionText) { errors.push(`Baris ${line}: teks soal kosong.`); continue; }
+    const rowErrors = [];
+    const answer = get('answer_key').toUpperCase().replace(/^([A-E])[.)\s]*$/, '$1');
+    const options = [];
+    labels.forEach(l => {
+      const t = get('option_' + l.toLowerCase());
+      if (t !== '') options.push({ label: l, text: t });
+    });
+    if (options.length < 2) rowErrors.push('minimal 2 pilihan terisi (pilihan_a dan pilihan_b).');
+    if (!/^[A-E]$/.test(answer)) rowErrors.push('kunci jawaban harus salah satu dari A, B, C, D, atau E.');
+    else if (!options.some(o => o.label === answer)) rowErrors.push(`pilihan_${answer.toLowerCase()} kosong padahal kunci jawaban ${answer}.`);
+    const rawScore = get('score');
+    const score = rawScore === '' ? 1 : Number(rawScore.replace(',', '.'));
+    if (!isFinite(score) || score <= 0) rowErrors.push('skor harus berupa angka lebih dari 0.');
+    if (rowErrors.length) { errors.push(`Baris ${line}: ` + rowErrors.join(' ')); continue; }
+    rows.push({
+      line: line,
+      data: {
+        question_text: questionText, stimulus: get('stimulus'), score: score, indicator: get('indicator'),
+        competency: get('competency'), category: get('category'),
+        options: options.map(o => ({ label: o.label, text: o.text, is_correct: o.label === answer }))
+      }
+    });
+  }
+  if (rows.length > 500) errors.push(`Jumlah soal (${rows.length}) melebihi batas 500 soal per unggahan. Pecah menjadi beberapa file.`);
+  if (!rows.length && !errors.length) errors.push('Tidak ada data soal di dalam file.');
+  return { rows: rows, errors: errors, total: table.length - 1 };
+}
+
+function renderImportPreview(parsed) {
+  const box = document.getElementById('question-import-preview');
+  if (!box) return;
+  if (!parsed) { box.innerHTML = ''; return; }
+  const okCount = parsed.rows.length;
+  let html = '';
+  if (parsed.errors.length) {
+    html += `<div style="background:#fef2f2; border:1px solid #fecaca; border-radius:10px; padding:12px 14px; margin-bottom:10px;">
+      <div style="font-weight:800; font-size:13px; color:#b91c1c; margin-bottom:6px;"><i class="fa-solid fa-circle-exclamation"></i> Ditemukan ${parsed.errors.length} kesalahan — perbaiki file lalu unggah ulang</div>
+      <ul style="margin:0; padding-left:18px; font-size:12px; color:#991b1b; line-height:1.6; max-height:150px; overflow:auto;">${parsed.errors.slice(0, 12).map(e => `<li>${esc(e)}</li>`).join('')}${parsed.errors.length > 12 ? `<li>… dan ${parsed.errors.length - 12} kesalahan lainnya</li>` : ''}</ul>
+    </div>`;
+  }
+  if (okCount) {
+    html += `<div style="display:flex; flex-wrap:wrap; gap:8px; align-items:center; margin-bottom:8px;">
+      <span class="badge badge-green">${fmtNum(okCount)} soal valid</span>
+      <span class="badge badge-gray">${fmtNum(parsed.total)} baris dibaca</span>
+    </div>
+    <div class="table-responsive" style="max-height:220px; overflow:auto; border:1px solid var(--border); border-radius:10px;">
+      <table class="data-table">
+        <thead><tr><th>Baris</th><th>Teks Soal</th><th>Pilihan</th><th>Kunci</th><th>Skor</th></tr></thead>
+        <tbody>${parsed.rows.slice(0, 10).map(r => {
+          const t = String(r.data.question_text);
+          return `<tr>
+            <td>${r.line}</td>
+            <td style="text-align:left; min-width:220px;">${esc(t.length > 120 ? t.slice(0, 120) + '…' : t)}</td>
+            <td>${r.data.options.map(o => esc(o.label)).join(', ')}</td>
+            <td>${badge(esc((r.data.options.find(o => o.is_correct) || {}).label || '-'), 'green')}</td>
+            <td>${esc(r.data.score)}</td>
+          </tr>`;
+        }).join('')}</tbody>
+      </table>
+    </div>
+    ${okCount > 10 ? `<div class="cell-sub" style="margin-top:6px;">Menampilkan 10 soal pertama dari ${fmtNum(okCount)} soal valid.</div>` : ''}`;
+  }
+  box.innerHTML = html;
+}
+
+async function openQuestionImportModal(preselectedBankId) {
+  let banks = pageData.banks || [];
+  if (!banks.length) {
+    try {
+      const res = await api('listBanks');
+      banks = res.data || [];
+      pageData.banks = banks;
+    } catch (err) {
+      if (!err.silent) Swal.fire('Gagal Memuat Bank Soal', err.message, 'error');
+      return;
+    }
+  }
+  if (!banks.length) { notify('Buat bank soal terlebih dahulu sebelum mengunggah soal.', 'warning'); return; }
+  const bankItems = banks.map(b => ({ value: b.bank_id, label: `${b.bank_title} — ${b.subject_name || '-'} (${b.question_count} soal)` }));
+  const selectedBank = preselectedBankId || (state.activeTab === 'bank-questions' ? state.currentBankId : '') || '';
+  let parsed = null;
+  const html = `<form id="modal-form" autocomplete="off">
+    ${fg('Bank Soal Tujuan <span style="color:var(--danger)">*</span>', selectHtml('bank_id', optsHtml(bankItems, 'value', 'label', selectedBank, '— Pilih Bank Soal —')))}
+    <div class="form-section-title">Unggah File Soal</div>
+    <div class="upload-zone" id="question-import-zone">
+      <i class="fa-solid fa-cloud-arrow-up" style="font-size:30px; color:var(--primary);"></i>
+      <strong style="display:block; margin:6px 0 2px; font-size:13.5px; color:var(--text-main);">Pilih atau seret file CSV berisi soal ke area ini</strong>
+      <span style="font-size:12px; color:var(--text-muted);">Format .csv dengan pemisah koma, titik koma, atau tab • Maksimal 500 soal • Kolom wajib: teks_soal, pilihan_a, pilihan_b, kunci</span>
+      <div style="margin-top:10px;">
+        <button type="button" class="btn btn-outline btn-sm" onclick="document.getElementById('question-import-file').click()"><i class="fa-solid fa-folder-open"></i> Pilih File</button>
+        <input type="file" id="question-import-file" accept=".csv,text/csv,text/plain" style="display:none;">
+      </div>
+      <div id="question-import-filename" style="font-size:12px; color:var(--primary-dark); font-weight:700; margin-top:8px;"></div>
+    </div>
+    <div style="margin-top:10px; display:flex; flex-wrap:wrap; gap:8px; align-items:center;">
+      <button type="button" class="btn btn-outline btn-sm" onclick="downloadQuestionTemplate()"><i class="fa-solid fa-file-arrow-down"></i> Unduh Template Soal</button>
+      <span class="cell-sub" style="margin:0;">Belum punya file? Unduh template, isi di Excel sesuai kolom, lalu unggah di sini. Kunci jawaban diisi huruf A–E.</span>
+    </div>
+    <div id="question-import-preview" style="margin-top:12px;"></div>
+  </form>${modalFooter('Unggah Soal', 'fa-cloud-arrow-up', 'btn-primary')}`;
+  openModalForm({
+    title: 'Unggah Soal dari Template',
+    width: 820,
+    html,
+    onOpen: (popup) => {
+      const fileInput = popup.querySelector('#question-import-file');
+      const zone = popup.querySelector('#question-import-zone');
+      const btn = popup.querySelector('#modal-submit-btn');
+      const setBtn = () => {
+        const ready = !!(parsed && parsed.rows.length > 0 && parsed.errors.length === 0);
+        if (!btn) return;
+        btn.disabled = !ready;
+        btn.innerHTML = `<i class="fa-solid fa-cloud-arrow-up"></i> ${parsed && parsed.rows.length ? `Unggah ${fmtNum(parsed.rows.length)} Soal` : 'Unggah Soal'}`;
+      };
+      setBtn();
+      const handleFile = (file) => {
+        if (!file) return;
+        const name = file.name || 'file.csv';
+        parsed = null;
+        setBtn();
+        const nameEl = popup.querySelector('#question-import-filename');
+        if (nameEl) nameEl.textContent = `Memeriksa file: ${name} ...`;
+        if (!/\.(csv|tsv|txt)$/i.test(name) && file.type && !/csv|text/i.test(file.type)) {
+          parsed = { rows: [], errors: ['Format file tidak didukung. Gunakan file .csv sesuai template.'], total: 0 };
+          renderImportPreview(parsed);
+          if (nameEl) nameEl.textContent = `File: ${name}`;
+          setBtn();
+          return;
+        }
+        const reader = new FileReader();
+        reader.onload = () => {
+          try {
+            parsed = parseQuestionCsv(String(reader.result || ''));
+          } catch (e) {
+            parsed = { rows: [], errors: ['Gagal membaca file: ' + (e.message || 'format tidak dikenali')], total: 0 };
+          }
+          renderImportPreview(parsed);
+          if (nameEl) nameEl.textContent = `File terpilih: ${name}`;
+          setBtn();
+        };
+        reader.onerror = () => {
+          parsed = { rows: [], errors: ['File tidak dapat dibaca. Coba pilih ulang file.'], total: 0 };
+          renderImportPreview(parsed);
+          if (nameEl) nameEl.textContent = `File: ${name}`;
+          setBtn();
+        };
+        reader.readAsText(file, 'utf-8');
+      };
+      if (fileInput) fileInput.addEventListener('change', () => handleFile(fileInput.files && fileInput.files[0]));
+      if (zone) {
+        zone.addEventListener('dragover', (e) => { e.preventDefault(); zone.classList.add('dragover'); });
+        zone.addEventListener('dragleave', () => zone.classList.remove('dragover'));
+        zone.addEventListener('drop', (e) => {
+          e.preventDefault();
+          zone.classList.remove('dragover');
+          const f = e.dataTransfer && e.dataTransfer.files && e.dataTransfer.files[0];
+          if (f) handleFile(f);
+        });
+      }
+    },
+    onSubmit: async (popup) => {
+      const f = readForm(popup.querySelector('#modal-form'));
+      if (!f.bank_id) throw new Error('Pilih bank soal tujuan terlebih dahulu.');
+      if (!parsed || !parsed.rows.length) throw new Error('Pilih file CSV yang berisi soal terlebih dahulu.');
+      if (parsed.errors.length) throw new Error('File masih memiliki kesalahan. Perbaiki file lalu unggah ulang.');
+      if (parsed.rows.length > 500) throw new Error('Maksimal 500 soal untuk satu kali unggah.');
+      const res = await api('importQuestions', { bank_id: f.bank_id, questions: parsed.rows.map(r => r.data) });
+      notify(res.message || 'Soal berhasil diunggah.');
+      return true;
+    },
+    onDone: () => {
+      if (state.activeTab === 'bank-questions' && state.currentBankId) renderContent('bank-questions');
+      else renderContent('banks');
+    }
+  });
 }
 
 /* ================= ADMIN PUSAT: JADWAL UJIAN ================= */
