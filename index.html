@@ -3463,7 +3463,9 @@ function openQuestionForm(bankId, questionId) {
     },
     onSubmit: async (popup) => {
       const payload = collectQuestionForm(popup, bankId, questionId);
-      const res = await api('saveQuestion', payload);
+      let res;
+      try { res = await api('saveQuestion', payload); }
+      catch (err) { rethrowQuestionBackendError(err, [payload.question_type]); }
       notify(res.message || 'Soal berhasil disimpan.');
       return true;
     },
@@ -4355,6 +4357,20 @@ function parseQuestionCsv(input) {
   return { rows: rows, errors: errors, total: table.length - 1 };
 }
 
+function rethrowQuestionBackendError(err, types) {
+  const msg = String((err && err.message) || '');
+  const hasMulti = (types || []).some(t => {
+    const nt = normalizeQuestionType(t);
+    return nt === 'MULTIPLE_ANSWER' || nt === 'TRUE_FALSE';
+  });
+  if (hasMulti && /hanya satu opsi yang boleh ditandai sebagai jawaban benar/i.test(msg)) {
+    const e2 = new Error('Server database masih memakai versi lama yang hanya mengizinkan satu jawaban benar. Jalankan ulang file 03_patch_fitur_lengkap.sql di Supabase SQL Editor (tempel seluruh isinya lalu klik Run), kemudian coba lagi. Pesan server: ' + msg);
+    e2.code = err && err.code;
+    throw e2;
+  }
+  throw err;
+}
+
 function renderImportPreview(parsed) {
   const box = document.getElementById('question-import-preview');
   if (!box) return;
@@ -4517,7 +4533,9 @@ async function openQuestionImportModal(preselectedBankId) {
       if (!parsed || !parsed.rows.length) throw new Error('Pilih file Word (.docx) yang berisi soal terlebih dahulu.');
       if (parsed.errors.length) throw new Error('File masih memiliki kesalahan. Perbaiki file lalu unggah ulang.');
       if (parsed.rows.length > 500) throw new Error('Maksimal 500 soal untuk satu kali unggah.');
-      const res = await api('importQuestions', { bank_id: f.bank_id, questions: parsed.rows.map(r => r.data) });
+      let res;
+      try { res = await api('importQuestions', { bank_id: f.bank_id, questions: parsed.rows.map(r => r.data) }); }
+      catch (err) { rethrowQuestionBackendError(err, parsed.rows.map(r => r.data.question_type)); }
       notify(res.message || 'Soal berhasil diunggah.');
       return true;
     },
